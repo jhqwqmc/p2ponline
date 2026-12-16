@@ -46,6 +46,10 @@ public final class NativeScreen extends LabelScreen {
     }
 
     public static Button launcher(Screen parent, Button previous) {
+        return launcher(parent, previous, 0);
+    }
+
+    public static Button launcher(Screen parent, Button previous, int titleNoticeWidth) {
         LauncherPlacement.Scene scene;
         if (parent instanceof TitleScreen) {
             scene = LauncherPlacement.Scene.TITLE;
@@ -59,6 +63,9 @@ public final class NativeScreen extends LabelScreen {
         }
 
         LauncherPlacement placement = new LauncherPlacement(parent.width, parent.height, scene);
+        if (scene == LauncherPlacement.Scene.TITLE && titleNoticeWidth > 0) {
+            placement.avoid(parent.width / 2 - titleNoticeWidth / 2, 4, titleNoticeWidth, 20);
+        }
         boolean retained = false;
         for (var child : parent.children()) {
             if (child == previous) {

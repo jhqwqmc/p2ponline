@@ -19,7 +19,7 @@ public final class ClientHook {
                 LanWorlds.tick();
             }
         });
-        MinecraftForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, Post.class, event -> {
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, Post.class, event -> {
             var button = NativeScreen.launcher(event.getScreen());
             if (button != null) {
                 event.addListener(button);

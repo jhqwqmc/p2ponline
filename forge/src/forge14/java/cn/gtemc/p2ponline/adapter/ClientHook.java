@@ -24,7 +24,7 @@ public final class ClientHook {
         ModLoadingContext.get().registerExtensionPoint(ExtensionPoint.CONFIGGUIFACTORY,
                 () -> (client, parent) -> NativeScreen.settings(parent));
         ClientTicks.install();
-        MinecraftForge.EVENT_BUS.addListener(EventPriority.NORMAL, false,
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, false,
                 GuiScreenEvent.InitGuiEvent.Post.class, ClientHook::afterInit);
     }
 

@@ -4,6 +4,7 @@ import cn.gtemc.p2ponline.adapter.NativeScreen;
 import net.minecraft.class_339;
 import net.minecraft.class_4185;
 import net.minecraft.class_437;
+import net.minecraft.class_442;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -29,7 +30,10 @@ abstract class ScreenMixin {
         p2ponline$entry = NativeScreen.launcher(screen, screen.field_22789, screen.field_22790,
                 screen.method_25396(), previous);
         if (p2ponline$entry != null && p2ponline$entry != previous) {
+            // Older Mod Menu builds shift every button passed to addButton
+            int y = p2ponline$entry.field_22761;
             method_25411(p2ponline$entry);
+            if (screen instanceof class_442) p2ponline$entry.field_22761 = y;
         }
     }
 }

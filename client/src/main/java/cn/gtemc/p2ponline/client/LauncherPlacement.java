@@ -21,6 +21,11 @@ public final class LauncherPlacement {
         screenWidth = width;
         screenHeight = height;
         this.scene = scene;
+        if (scene == Scene.TITLE) {
+            // The logo and splash are drawn separately from the menu widgets
+            int menuTop = height / 4 + 48;
+            avoid(width / 2 - 155, 30, 340, Math.min(96, menuTop - 30 - GAP));
+        }
     }
 
     public void avoid(int x, int y, int width, int height) {
@@ -40,22 +45,9 @@ public final class LauncherPlacement {
 
     private Box findAnchor(int center) {
         Box anchor = null;
-        Box firstRow = null;
-        Box secondRow = null;
         for (Box box : widgets) {
             if (box.h < 16 || box.h > 24) continue;
             switch (scene) {
-                case TITLE:
-                    // Multiplayer usually occupies the second full row even when disabled
-                    if (box.w >= 180 && box.w <= 220 && Math.abs(box.x + box.w / 2 - center) <= 4) {
-                        if (firstRow == null || box.y < firstRow.y) {
-                            secondRow = firstRow;
-                            firstRow = box;
-                        } else if (box.y > firstRow.y && (secondRow == null || box.y < secondRow.y)) {
-                            secondRow = box;
-                        }
-                    }
-                    break;
                 case PAUSE:
                     // The LAN shortcut sits on the right of the last paired row
                     if (box.w >= 90 && box.w <= 104 && Math.abs(box.x - center) <= 8
@@ -71,13 +63,45 @@ public final class LauncherPlacement {
                     break;
             }
         }
-        if (scene != Scene.TITLE) return anchor;
-        return secondRow == null ? firstRow : secondRow;
+        return anchor;
+    }
+
+    private void placeTitle() {
+        int left = PAD;
+        int right = screenWidth - WIDTH - PAD;
+        int top = PAD;
+        int bottom = screenHeight - HEIGHT - 16; // Version and copyright
+        int middle = (screenHeight - HEIGHT) / 2;
+        if (tryAt(right, top) || tryAt(left, top) || tryAt((screenWidth - WIDTH) / 2, top)
+                || tryAt(left, middle) || tryAt(right, middle)) return;
+
+        while (left <= right && top <= bottom) {
+            for (int y = top; y <= bottom; y++) {
+                if (tryAt(right, y)) return;
+            }
+            for (int x = right - 1; x >= left; x--) {
+                if (tryAt(x, bottom)) return;
+            }
+            for (int y = bottom - 1; y >= top; y--) {
+                if (tryAt(left, y)) return;
+            }
+            for (int x = left + 1; x < right; x++) {
+                if (tryAt(x, top)) return;
+            }
+            left += WIDTH + GAP;
+            right -= WIDTH + GAP;
+            top += HEIGHT + GAP;
+            bottom -= HEIGHT + GAP;
+        }
     }
 
     private Box place() {
         if (result != null) return result;
         int center = screenWidth / 2;
+        if (scene == Scene.TITLE) {
+            placeTitle();
+            if (result != null) return result;
+        }
         Box anchor = findAnchor(center);
         if (scene == Scene.MULTIPLAYER) {
             if (anchor != null) {
@@ -86,7 +110,7 @@ public final class LauncherPlacement {
             tryAt(center + 60, PAD);
             tryAt(center - 60 - WIDTH, PAD);
         } else if (anchor != null) {
-            int offset = scene == Scene.PAUSE ? anchor.x + anchor.w - center : anchor.w / 2;
+            int offset = anchor.x + anchor.w - center;
             tryAt(center + offset + GAP, anchor.y);
             tryAt(center - offset - GAP - WIDTH, anchor.y);
         }
@@ -110,13 +134,14 @@ public final class LauncherPlacement {
         return result;
     }
 
-    private void tryAt(int x, int y) {
-        if (result != null && score == 0) return;
-        if (x < 0 || y < 0 || x + WIDTH > screenWidth || y + HEIGHT > screenHeight) return;
+    private boolean tryAt(int x, int y) {
+        if (result != null && score == 0) return true;
+        if (x < 0 || y < 0 || x + WIDTH > screenWidth || y + HEIGHT > screenHeight) return false;
+        int margin = scene == Scene.TITLE ? GAP : 0;
         long overlap = 0;
         for (Box b : widgets) {
-            long dx = Math.min(x + WIDTH, (long) b.x + b.w) - Math.max(x, b.x);
-            long dy = Math.min(y + HEIGHT, (long) b.y + b.h) - Math.max(y, b.y);
+            long dx = Math.min(x + WIDTH + margin, (long) b.x + b.w) - Math.max(x - margin, b.x);
+            long dy = Math.min(y + HEIGHT + margin, (long) b.y + b.h) - Math.max(y - margin, b.y);
             if (dx > 0 && dy > 0) {
                 overlap += dx * dy;
             }
@@ -125,6 +150,7 @@ public final class LauncherPlacement {
             result = new Box(x, y, WIDTH, HEIGHT);
             score = overlap;
         }
+        return overlap == 0;
     }
 
     public enum Scene {

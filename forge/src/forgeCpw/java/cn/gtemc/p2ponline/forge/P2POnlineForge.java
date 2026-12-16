@@ -7,6 +7,7 @@ import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.Mod;
 import cpw.mods.fml.common.ModMetadata;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
+import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import net.minecraft.client.gui.FontRenderer;
@@ -59,7 +60,7 @@ public final class P2POnlineForge {
         }
 
         @SuppressWarnings("unchecked")
-        @SubscribeEvent
+        @SubscribeEvent(priority = EventPriority.LOWEST)
         public void onInit(GuiScreenEvent.InitGuiEvent.Post event) {
             LegacyGui.addLauncher(event.gui, event.buttonList);
         }

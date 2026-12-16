@@ -49,6 +49,7 @@ loaderClasspath(
 
 fun Adapter.eventApi(legacy: Boolean) {
     val neoForge = if (legacy) "20.2.93" else "21.1.268"
+    if (legacy) library("net.neoforged:neoforgespi:8.0.0")
     library("net.neoforged:neoforge:$neoForge:universal@jar")
         .library("net.neoforged:bus:7.2.0")
 }
