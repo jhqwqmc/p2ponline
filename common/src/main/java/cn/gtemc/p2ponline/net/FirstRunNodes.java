@@ -61,7 +61,7 @@ final class FirstRunNodes {
     }
 
     NodeCatalog includeIn(NodeCatalog catalog) {
-        return catalog.withPretested(stun, signals);
+        return catalog.withAdditional(stun, signals);
     }
 
     boolean preferred(String key) {

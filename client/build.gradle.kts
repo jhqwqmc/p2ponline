@@ -11,5 +11,6 @@ tasks.withType<JavaCompile>().configureEach {
 
 dependencies {
     api(project(":common"))
+    implementation(libs.toml)
     compileOnly(libs.log4j.api)
 }

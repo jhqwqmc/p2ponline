@@ -9,8 +9,8 @@ public final class ClientHook {
     private ClientHook() {
     }
 
-    public static void install() {
-        ModLoadingContext.get().registerExtensionPoint(ConfigScreenFactory.class,
+    public static void install(ModLoadingContext context) {
+        context.registerExtensionPoint(ConfigScreenFactory.class,
                 () -> new ConfigScreenFactory((client, parent) -> NativeScreen.settings(parent)));
         TickEvent.ClientTickEvent.Post.BUS.addListener(event -> LanWorlds.tick());
         Post.BUS.addListener(event -> {

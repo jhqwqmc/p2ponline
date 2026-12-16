@@ -93,7 +93,7 @@ final class IrohRelay implements Relay {
         return Collections.unmodifiableList(Arrays.asList(names));
     }
 
-    private static boolean validHost(String host) {
+    static boolean validHost(String host) {
         // One BLAKE3 block must fit a 16-byte challenge and "https://<host>/"
         return host != null && host.length() <= 39 && NodeCatalog.domain(host);
     }

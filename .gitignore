@@ -51,6 +51,9 @@ __pycache__/
 *~
 
 # Local configuration and signing material
+/client/config/p2ponline/
+/common/config/p2ponline/
+/config/p2ponline/
 local.properties
 .env
 .env.*

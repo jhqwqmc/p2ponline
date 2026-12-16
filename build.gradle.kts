@@ -69,6 +69,7 @@ data class Target(
             mc == "1.7.10" -> "forgeCpw"
             old && minor == 8 -> "forgeLegacy"
             old -> "forgeLegacy9"
+            major >= 56 -> "forgeContext"
             else -> "forgeModern"
         }
 
@@ -86,7 +87,11 @@ data class Target(
         variant == "legacy" || module == "forge" -> "META-INF/mods.toml"
         else -> "META-INF/neoforge.mods.toml"
     }
-    val resources = if (old) "oldGui" else variant
+    val resources = when {
+        old -> "oldGui"
+        variant == "forgeContext" -> "forgeModern"
+        else -> variant
+    }
     val icon = if (descriptor == "META-INF/mods.toml") "p2ponline.png" else "assets/p2ponline/icon.png"
 
     // Older ModInfo reads logoFile from the TOML header (MinecraftForge#5775)
@@ -168,7 +173,7 @@ val archives = configurations.resolvable("sourceArchives") {
     extendsFrom(librarySources.get())
 }
 dependencies {
-    listOf(libs.eddsa, libs.websocket).forEach { lib ->
+    listOf(libs.eddsa, libs.websocket, libs.toml).forEach { lib ->
         add(librarySources.name, "${lib.get().module}:${lib.get().version}:sources@jar")
     }
 }
@@ -201,6 +206,7 @@ val prepareSources = tasks.register<Sync>("prepareSources") {
     filter { line: String ->
         line.replace("net.i2p.crypto.eddsa", "cn.gtemc.p2ponline.internal.eddsa")
             .replace("com.neovisionaries.ws.client", "cn.gtemc.p2ponline.internal.websocket")
+            .replace("com.github.jezza", "cn.gtemc.p2ponline.internal.toml")
             // The upstream optional certificate conversion uses a private Sun class
             .replace("import sun.security.x509.X509Key;", "")
             .replace("publicKey instanceof X509Key", "\"X.509\".equalsIgnoreCase(publicKey.getFormat())")

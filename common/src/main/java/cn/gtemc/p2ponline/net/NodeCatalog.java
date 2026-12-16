@@ -27,7 +27,7 @@ final class NodeCatalog {
     final List<String> stun;
     final List<SignalEndpoint> signals;
 
-    private NodeCatalog(Set<String> stun, Set<SignalEndpoint> endpoints) {
+    NodeCatalog(Set<String> stun, Set<SignalEndpoint> endpoints) {
         this.stun = Collections.unmodifiableList(new ArrayList<>(stun));
         signals = Collections.unmodifiableList(new ArrayList<>(endpoints));
     }
@@ -117,7 +117,7 @@ final class NodeCatalog {
         return entries;
     }
 
-    private static void addStun(Set<String> entries, String endpoint) {
+    static void addStun(Set<String> entries, String endpoint) {
         int colon = endpoint.indexOf(':');
         if (colon < 1 || endpoint.length() > 259) return;
         String host = endpoint.substring(0, colon).toLowerCase(Locale.ROOT);
@@ -164,7 +164,8 @@ final class NodeCatalog {
                 && !(a == 203 && b == 0 && c == 113);
     }
 
-    NodeCatalog withPretested(List<String> additionalStun, List<SignalEndpoint> additionalSignals) {
+    NodeCatalog withAdditional(Collection<String> additionalStun, Collection<SignalEndpoint> additionalSignals) {
+        if (additionalStun.isEmpty() && additionalSignals.isEmpty()) return this;
         Set<String> nextStun = new LinkedHashSet<>(stun);
         nextStun.addAll(additionalStun);
         Set<SignalEndpoint> next = new LinkedHashSet<>(signals);

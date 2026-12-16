@@ -1,9 +1,11 @@
 [versions]
 eddsa = "0.3.0"
 websocket = "2.14"
+toml = "1.2-java-8"
 log4j = "2.17.1"
 
 [libraries]
 eddsa = { module = "net.i2p.crypto:eddsa", version.ref = "eddsa" }
 websocket = { module = "com.neovisionaries:nv-websocket-client", version.ref = "websocket" }
+toml = { module = "com.github.jezza:toml", version.ref = "toml" }
 log4j-api = { module = "org.apache.logging.log4j:log4j-api", version.ref = "log4j" }

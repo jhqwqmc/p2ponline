@@ -4,15 +4,14 @@ plugins {
     `java-library`
 }
 
-// Modern Forge shares the mod entry point. Each loader generation supplies its own client hook
-fun forgeApi(variant: String, vararg libraries: String) {
+fun forgeApi(variant: String, hook: String, release: Int, vararg libraries: String) {
     val entry = sourceSets.create(variant)
     val scope = configurations.named(entry.compileOnlyConfigurationName)
     configurations.consumable("${variant}Classpath") {
         extendsFrom(scope.get())
     }
     dependencies {
-        add(entry.implementationConfigurationName, sourceSets["forge13"].output)
+        add(entry.implementationConfigurationName, sourceSets[hook].output)
         for (library in libraries) {
             add(scope.name, "net.minecraftforge:$library") {
                 isTransitive = false
@@ -20,7 +19,7 @@ fun forgeApi(variant: String, vararg libraries: String) {
         }
     }
     tasks.named<JavaCompile>(entry.compileJavaTaskName) {
-        options.release.set(8)
+        options.release.set(release)
     }
 }
 
@@ -91,6 +90,8 @@ forge(
 )
 forgeApi(
     "forgeModern",
+    "forge13",
+    8,
     "forge:1.13.2-25.0.223:universal@jar",
     "forge:1.13.2-25.0.223:launcher@jar",
     "mergetool-api:1.0@jar"
@@ -101,7 +102,6 @@ fun event(name: String, release: Int, group: String, mc: String, adapter: String
     Adapter(project, name, release, if (srg) "srg" else "official", mc, group, if (srg) "lanSrg" else "lanOfficial")
         .uses(":client:vanilla", adapter).library("$loader:universal@jar").library(bus)
         .library("net.minecraftforge:mergetool-api:1.0@jar")
-        // The extension point registration ABI is shared by FML 37 through 67
         .library("net.minecraftforge:fmlcore:1.17.1-37.1.1@jar")
 }
 
@@ -152,3 +152,12 @@ for (level in listOf(21, 25)) {
         bus = "net.minecraftforge:eventbus:7.0-beta.10"
     )
 }
+forgeApi(
+    "forgeContext",
+    "bus721",
+    21,
+    "javafmllanguage:1.21.6-56.0.9@jar",
+    "fmlcore:1.21.6-56.0.9@jar",
+    "fmlloader:1.21.6-56.0.9@jar",
+    "mergetool-api:1.0@jar"
+)

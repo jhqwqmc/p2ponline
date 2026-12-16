@@ -14,4 +14,5 @@ tasks.withType<JavaCompile>().configureEach {
 dependencies {
     implementation(libs.eddsa)
     implementation(libs.websocket)
+    implementation(libs.toml)
 }

@@ -1,11 +1,12 @@
 package cn.gtemc.p2ponline.net;
 
+import cn.gtemc.p2ponline.config.ConfigFiles;
 import cn.gtemc.p2ponline.net.NodeChecks.Target;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -66,12 +67,7 @@ public final class NodeDirectory {
     public static void clientTick(boolean connecting) {
         joining = connecting;
         if (REQUESTED.get() && CHECKING.compareAndSet(false, true)) {
-            if ("false".equalsIgnoreCase(System.getProperty("p2ponline.backgroundTests"))) {
-                REQUESTED.set(false);
-                CHECKING.set(false);
-            } else {
-                Routes.worker("background-checks", NodeDirectory::recheck);
-            }
+            Routes.worker("background-checks", NodeDirectory::recheck);
         }
     }
 
@@ -80,6 +76,10 @@ public final class NodeDirectory {
     private static void recheck() {
         Map<Category, BackgroundChecks> batches = new EnumMap<>(Category.class);
         try {
+            if (!Data.BACKGROUND_TESTS) {
+                REQUESTED.set(false);
+                return;
+            }
             boolean delayed = false;
             boolean probed = false;
             boolean work;
@@ -233,10 +233,12 @@ public final class NodeDirectory {
     static List<String> stunCandidates() {
         String manual = System.getProperty("p2ponline.stun");
         Map<String, String> keys = new LinkedHashMap<>();
-        if (manual == null) {
-            for (String endpoint : Arrays.asList("stun.cloudflare.com:3478", "stunserver2025.stunprotocol.org:3478",
-                    "stun.nextcloud.com:3478")) {
-                keys.put("stun://" + endpoint, endpoint);
+        if (manual == null || Data.CUSTOM_ONLY) {
+            if (!Data.CUSTOM_ONLY) {
+                for (String endpoint : Arrays.asList("stun.cloudflare.com:3478", "stunserver2025.stunprotocol.org:3478",
+                        "stun.nextcloud.com:3478")) {
+                    keys.put("stun://" + endpoint, endpoint);
+                }
             }
             for (String endpoint : Data.list.stun) {
                 keys.put("stun://" + endpoint, endpoint);
@@ -290,11 +292,16 @@ public final class NodeDirectory {
         for (String host : Data.relays) {
             keys.put(relayKey(host), host);
         }
+        if (Data.CUSTOM_ONLY || IrohRelay.SERVERS == IrohRelay.DEFAULT_SERVERS) {
+            for (String host : Data.CUSTOM.relays) {
+                keys.put(relayKey(host), host);
+            }
+        }
         return ranked(keys, Data.TIMES, Category.RELAY);
     }
 
     private static boolean customList(Category kind) {
-        return kind == Category.STUN && System.getProperty("p2ponline.stun") != null
+        return Data.CUSTOM_ONLY || kind == Category.STUN && System.getProperty("p2ponline.stun") != null
                 || kind == Category.RELAY && IrohRelay.SERVERS != IrohRelay.DEFAULT_SERVERS;
     }
 
@@ -415,18 +422,41 @@ public final class NodeDirectory {
 
     // Initialize off the render thread to avoid disk and network I/O
     private static final class Data {
-        static final Path PATH = Paths.get("config", "p2ponline", "nodes");
+        static final Path PATH = ConfigFiles.CLIENT.resolveSibling("nodes");
+        static final boolean CUSTOM_ONLY = customOnly();
         static final NodeTimings TIMES = new NodeTimings(PATH);
         static final NodeTimings PENDING = NodeTimings.pending(PATH);
-        static volatile NodeCatalog list = FirstRunNodes.BUNDLED.includeIn(NodeUpdates.load(PATH));
-        static volatile List<String> relays = RelayCatalog.load(PATH);
+        static final CustomNodes CUSTOM = new CustomNodes(PATH);
+        static final boolean BACKGROUND_TESTS = !"false".equalsIgnoreCase(System.getProperty("p2ponline.backgroundTests"));
+        static volatile NodeCatalog list = loadLists();
+        static volatile List<String> relays = loadRelays();
 
         static {
             plaintext = "true".equals(NodeUpdates.read(PATH, NodeUpdates.PLAIN_FILE, 16).trim());
         }
 
+        private static boolean customOnly() {
+            try {
+                return ConfigFiles.customOnly(ConfigFiles.read(ConfigFiles.CLIENT));
+            } catch (NoSuchFileException e) {
+                return false;
+            } catch (IOException | RuntimeException e) {
+                LOGGER.log(Level.WARNING, "Could not read client.toml, disabling public nodes", e);
+                return true;
+            }
+        }
+
+        private static List<String> loadRelays() {
+            return CUSTOM_ONLY ? Collections.emptyList() : RelayCatalog.load(PATH);
+        }
+
+        private static NodeCatalog loadLists() {
+            if (CUSTOM_ONLY) return CUSTOM.catalog();
+            return CUSTOM.includeIn(FirstRunNodes.BUNDLED.includeIn(NodeUpdates.load(PATH)));
+        }
+
         static synchronized void reloadLists() {
-            list = FirstRunNodes.BUNDLED.includeIn(NodeUpdates.load(PATH));
+            list = loadLists();
         }
     }
 
@@ -542,6 +572,7 @@ public final class NodeDirectory {
         }
 
         synchronized void update() {
+            if (Data.CUSTOM_ONLY) return;
             if (!startManual(Phase.UPDATING)) return;
             start(true, () -> {
                 Phase outcome = Phase.UPDATED;
@@ -591,7 +622,7 @@ public final class NodeDirectory {
                     }
                     NodeUpdates.reset(Data.PATH, kind);
                     if (kind == Category.RELAY) {
-                        Data.relays = RelayCatalog.load(Data.PATH);
+                        Data.relays = Data.loadRelays();
                     } else {
                         if (kind == Category.SIGNAL) {
                             plaintext = false;
