@@ -1,0 +1,29 @@
+package cn.gtemc.p2ponline.forge;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiScreen;
+import net.minecraftforge.fml.client.IModGuiFactory;
+
+import java.util.Collections;
+import java.util.Set;
+
+public final class SettingsFactory implements IModGuiFactory {
+    @Override
+    public void initialize(Minecraft client) {
+    }
+
+    @Override
+    public Set<RuntimeOptionCategoryElement> runtimeGuiCategories() {
+        return Collections.emptySet();
+    }
+
+    @Override
+    public boolean hasConfigGui() {
+        return true;
+    }
+
+    @Override
+    public GuiScreen createConfigGui(GuiScreen parent) {
+        return LegacyGui.settings(parent);
+    }
+}

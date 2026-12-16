@@ -1,0 +1,73 @@
+name: GitHub Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: github-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build all client JARs
+        run: bash .github/scripts/build_clients.sh
+      - name: Recreate release and tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^modVersion=//p' gradle.properties)
+          [[ "$version" =~ ^[0-9]+(\.[0-9]+)+([+-][A-Za-z0-9.-]+)?$ ]]
+          tag="v$version"
+          files=()
+          while IFS=, read -r mc loader _; do
+            [[ "$mc" == minecraft ]] && continue
+            asset="target/client/$loader/p2ponline-$loader-$version-mc$mc.jar"
+            if [[ ! -s "$asset" ]]; then
+              echo "Missing release file $asset"
+              exit 1
+            fi
+            files+=("$asset")
+          done < .gradle/versions/targets.csv
+          (( ${#files[@]} > 0 ))
+          diff -u <(printf '%s\n' "${files[@]##*/}" | sort) <(tail -n +2 build/reports/targets.csv | cut -d, -f1 | sort)
+
+          # A cancelled upload can leave a draft without a tag, or a tag without a release
+          state=$(gh api graphql -f owner="$GITHUB_REPOSITORY_OWNER" -f name="${GITHUB_REPOSITORY#*/}" \
+            -f tag="$tag" -f ref="refs/tags/$tag" -f query='
+              query($owner: String!, $name: String!, $tag: String!, $ref: String!) {
+                repository(owner: $owner, name: $name) {
+                  ref(qualifiedName: $ref) { id }
+                  release(tagName: $tag) { databaseId immutable }
+                }
+              }' --jq '
+              .data.repository
+              | if . == null then error("Repository not found")
+                elif .release.immutable then error("Cannot reuse an immutable release tag")
+                else [(.ref != null), (if .release == null then 0 else .release.databaseId end)] | @tsv end')
+          read -r has_tag release_id <<< "$state"
+          [[ "$has_tag" =~ ^(true|false)$ && "$release_id" =~ ^[0-9]+$ ]]
+
+          if [[ "$has_tag" == true ]]; then
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" --silent
+          fi
+          if [[ "$release_id" != 0 ]]; then
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$release_id" --silent
+          fi
+          gh release create "$tag" "${files[@]}" --target "$GITHUB_SHA" \
+            --title "P2P Online $version" --generate-notes

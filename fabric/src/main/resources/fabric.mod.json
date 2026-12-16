@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "p2ponline",
+  "version": "${version}",
+  "name": "P2P Online",
+  "description": "${modDescription}",
+  "authors": [
+    {
+      "name": "jhqwqmc",
+      "contact": {
+        "homepage": "https://github.com/jhqwqmc/"
+      }
+    }
+  ],
+  "contact": {
+    "homepage": "${modHomepage}",
+    "sources": "${modHomepage}",
+    "issues": "${modHomepage}/issues"
+  },
+  "icon": "assets/p2ponline/icon.png",
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "modmenu": [
+      "cn.gtemc.p2ponline.adapter.ModMenuIntegration"
+    ]
+  },
+  "mixins": [
+    "p2ponline.fabric.mixins.json",
+    "${fabricVersionMixin}"
+  ],
+  "depends": {
+    "minecraft": "${minecraft}",
+    "fabricloader": ">=${fabricMinimum}"
+  }
+}

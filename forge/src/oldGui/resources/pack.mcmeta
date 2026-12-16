@@ -1,0 +1,6 @@
+{
+  "pack": {
+    "description": "P2P Online",
+    "pack_format": "${packFormat}"
+  }
+}

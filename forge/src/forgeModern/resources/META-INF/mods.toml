@@ -1,0 +1,28 @@
+modLoader = "javafml"
+loaderVersion = "[${loaderMajor},)"
+license = "MIT"
+issueTrackerURL = "${modHomepage}/issues"
+
+[[mods]]
+modId = "p2ponline"
+version = "${version}"
+displayName = "P2P Online"
+authors = "jhqwqmc"
+displayURL = "${modHomepage}"
+logoFile = "p2ponline.png"
+displayTest = "IGNORE_ALL_VERSION"
+description = "${modDescription}"
+
+[[dependencies.p2ponline]]
+modId = "forge"
+mandatory = true
+versionRange = "[${loaderMajor},)"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.p2ponline]]
+modId = "minecraft"
+mandatory = true
+versionRange = "[${minecraft}]"
+ordering = "NONE"
+side = "CLIENT"

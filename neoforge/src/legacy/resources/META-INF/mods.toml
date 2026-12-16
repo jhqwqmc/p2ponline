@@ -1,0 +1,32 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "MIT"
+issueTrackerURL = "${modHomepage}/issues"
+
+[[mixins]]
+config = "${addressConfig}"
+
+[[mods]]
+modId = "p2ponline"
+version = "${version}"
+displayName = "P2P Online"
+authors = "jhqwqmc"
+displayURL = "${modHomepage}"
+logoFile = "p2ponline.png"
+description = "${modDescription}"
+displayTest = "IGNORE_ALL_VERSION"
+
+# FML 1 requires mandatory. FML 2 reads type instead.
+[[dependencies.p2ponline]]
+modId = "neoforge"
+mandatory = true
+type = "required"
+versionRange = "[20.2,)"
+side = "CLIENT"
+
+[[dependencies.p2ponline]]
+modId = "minecraft"
+mandatory = true
+type = "required"
+versionRange = "[${minecraft}]"
+side = "CLIENT"

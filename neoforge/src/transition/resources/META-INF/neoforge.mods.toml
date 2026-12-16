@@ -1,0 +1,29 @@
+modLoader = "javafml"
+loaderVersion = "[3,)"
+license = "MIT"
+issueTrackerURL = "${modHomepage}/issues"
+
+[[mixins]]
+config = "${addressConfig}"
+
+[[mods]]
+modId = "p2ponline"
+version = "${version}"
+displayName = "P2P Online"
+authors = "jhqwqmc"
+displayURL = "${modHomepage}"
+logoFile = "assets/p2ponline/icon.png"
+description = "${modDescription}"
+displayTest = "IGNORE_ALL_VERSION"
+
+[[dependencies.p2ponline]]
+modId = "neoforge"
+type = "required"
+versionRange = "[20.5.0-beta,)"
+side = "CLIENT"
+
+[[dependencies.p2ponline]]
+modId = "minecraft"
+type = "required"
+versionRange = "[${minecraft}]"
+side = "CLIENT"

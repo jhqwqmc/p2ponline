@@ -1,0 +1,15 @@
+[
+  {
+    "modid": "p2ponline",
+    "name": "P2P Online",
+    "description": "${modDescription}",
+    "authorList": [
+      "jhqwqmc"
+    ],
+    "url": "${modHomepage}",
+    "logoFile": "assets/p2ponline/icon.png",
+    "license": "MIT",
+    "version": "${version}",
+    "mcversion": "${minecraft}"
+  }
+]

@@ -1,0 +1,11 @@
+{
+  "required": false,
+  "minVersion": "0.8.4",
+  "package": "cn.gtemc.p2ponline.adapter.login",
+  "client": [
+    "LoginMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

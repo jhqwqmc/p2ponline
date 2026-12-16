@@ -1,0 +1,70 @@
+name: Publish to Modrinth
+
+on:
+  workflow_dispatch:
+    inputs:
+      minecraft:
+        description: Minecraft versions, comma separated (empty for all)
+        type: string
+        required: false
+      loader:
+        description: Mod loader
+        type: choice
+        default: all
+        options: [ all, fabric, forge, neoforge ]
+      channel:
+        description: Release channel
+        type: choice
+        default: release
+        options: [ release, beta, alpha ]
+      changelog:
+        description: Release notes (leave blank to keep existing notes)
+        type: string
+        required: false
+      dry_run:
+        description: Preview only (publishing gives replaced versions new IDs and download URLs)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-modrinth
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      MC_VERSIONS: ${{ inputs.minecraft }}
+      MOD_LOADER: ${{ inputs.loader }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build and verify selected JARs
+        shell: bash
+        run: |
+          args=()
+          if [[ -n "$MC_VERSIONS" ]]; then
+            args+=("-Pmc=$MC_VERSIONS")
+          fi
+          if [[ "$MOD_LOADER" != all ]]; then
+            args+=("-Ploader=$MOD_LOADER")
+          fi
+          bash .github/scripts/build_clients.sh "${args[@]}"
+      - name: Publish or replace selected versions
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          RELEASE_TYPE: ${{ inputs.channel }}
+          CHANGELOG: ${{ inputs.changelog }}
+          MODRINTH_PROJECT_ID: ${{ vars.MODRINTH_PROJECT_ID }}
+          MODRINTH_TOKEN: ${{ !inputs.dry_run && secrets.MODRINTH_TOKEN || '' }}
+        run: python3 .github/scripts/publish_modrinth.py

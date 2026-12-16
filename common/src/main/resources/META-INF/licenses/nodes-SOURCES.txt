@@ -1,0 +1,47 @@
+First-run recommendations
+
+p2ponline/nodes/first-run.tsv lists normalized service addresses by priority
+within each service. The 2026-12-15 check merged the bundled JSON lists with
+the public sources below, deduplicated typed endpoints and kept only the
+successful checks. No timing data from that check is distributed.
+
+STUN directory
+
+The bundled snapshot combines entries from these sources under the MIT
+licenses reproduced alongside this file. The client normalizes the endpoints,
+removes duplicates and filters private addresses.
+
+pradt2, always-online-stun (nodes-pradt2-MIT.txt)
+https://github.com/pradt2/always-online-stun/tree/8f0743dbcd86ba96af9010bd033bcc89476116d9
+The optional refresh reads the maintained valid_hosts.txt file.
+https://raw.githubusercontent.com/pradt2/always-online-stun/master/valid_hosts.txt
+
+ilsdevrep, stun-servers-list (nodes-ilsdevrep-MIT.txt)
+https://github.com/ilsdevrep/stun-servers-list/tree/0544f32a411ccd4a940c40b1bb6aa37c8e60880e
+
+Datong Sun, uip (nodes-dndx-MIT.txt)
+https://github.com/dndx/uip/tree/75851189d46b794c01ea1bb595ce3112f63992f5
+
+MQTT directory
+
+Public Brokers, MQTT Community Wiki, by mqtt.org community members
+https://github.com/mqtt/mqtt.org/wiki/public_brokers
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).
+https://creativecommons.org/licenses/by/4.0/
+The client extracts supported anonymous endpoints from the table, normalizes
+their addresses and merges them with the bundled list.
+
+Additional signaling and relay directories
+
+On manual refresh, the client can fetch the following public directories.
+Only validated endpoints are kept. The source code of external servers
+and the downloaded directory files are not included in the mod.
+
+Nostr endpoints
+https://github.com/sesseor/nostr-relays-list
+WebTorrent WebSocket trackers
+https://github.com/ngosang/trackerslist
+iroh production relay hostnames
+https://github.com/n0-computer/iroh/blob/main/iroh/src/defaults.rs
+Piping Server public instances (built-in ppng.io)
+https://github.com/nwtgck/piping-server#public-servers
