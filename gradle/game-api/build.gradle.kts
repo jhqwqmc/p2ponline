@@ -1,4 +1,5 @@
 import cn.gtemc.p2ponline.buildlogic.GameApiTask
+import cn.gtemc.p2ponline.buildlogic.PackFormatTask
 
 plugins {
     base
@@ -15,10 +16,12 @@ if (providers.systemProperty("idea.sync.active").orNull == "true" && gradle.star
     gradle.startParameter.setTaskNames(listOf(":game-api:prepareIde", ":agent:prepareAsm"))
 }
 
+data class ClientVersion(val hash: String, val mappings: String, val legacyPackFormat: String)
+
 val versions = providers.fileContents(rootProject.layout.projectDirectory.file(".gradle/versions/clients.csv"))
     .asText.get().lineSequence().drop(1).filter { it.isNotBlank() }.associate {
-        val (game, client, symbols) = it.trim().split(',')
-        game to (client to symbols)
+        val (game, client, symbols, legacyPackFormat) = it.trim().split(',')
+        game to ClientVersion(client, symbols, legacyPackFormat)
     }
 
 fun artifact(name: String, coordinate: String): Provider<out FileCollection> {
@@ -31,17 +34,40 @@ fun artifact(name: String, coordinate: String): Provider<out FileCollection> {
     }
 }
 
-// GameApiTask also checks the SHA-1 of locally cached files
-fun mojang(name: String, sha1: String, ext: String): Any {
-    val local = rootProject.layout.projectDirectory.file(".gradle/mojang-objects/$sha1/client.$ext")
-    return if (local.asFile.isFile) local else artifact(name, "mojang.objects:client:$sha1@$ext")
+// Both tasks check the SHA-1 of locally cached files.
+fun mojang(name: String, sha1: String, ext: String, mc: String? = null): Any {
+    val root = rootProject.layout.projectDirectory
+    val local = root.file(".gradle/mojang-objects/$sha1/client.$ext")
+    if (local.asFile.isFile) return local
+    if (mc != null) {
+        val runtime = root.file(".gradle/qa/runtime/versions/$mc/$mc.jar")
+        if (runtime.asFile.isFile) return runtime
+    }
+    return artifact(name, "mojang.objects:client:$sha1@$ext")
+}
+
+val clientJars = versions.mapValues { (mc, version) ->
+    mojang("client" + mc.replace('.', '_'), version.hash, "jar", mc)
+}
+
+// Resolve the exact client only for loaders that package pack.mcmeta.
+for ((mc, version) in versions) {
+    val name = "packFormat" + mc.replace('.', '_')
+    val extract = tasks.register<PackFormatTask>(name) {
+        legacyFormat.set(version.legacyPackFormat)
+        clientHash.set(version.hash)
+        if (version.legacyPackFormat.isEmpty()) client.from(clientJars.getValue(mc))
+        output.set(layout.buildDirectory.file("packFormats/$mc.txt"))
+    }
+    configurations.consumable(name) {
+        outgoing.artifact(extract.flatMap { it.output }) { builtBy(extract) }
+    }
 }
 
 fun game(namespace: String, mc: String, forge: String = "") {
     val name = namespace + mc.replace('.', '_')
-    val (hash, mojang) = versions.getValue(mc)
-    val symbols = if (namespace == "srg" || namespace == "official") mojang else ""
-    val clientJar = mojang("${name}Client", hash, "jar")
+    val version = versions.getValue(mc)
+    val symbols = if (namespace == "srg" || namespace == "official") version.mappings else ""
     val officialNames = if (symbols.isEmpty()) null else mojang("${name}Official", symbols, "txt")
     val additional = when (namespace) {
         "intermediary" -> "net.fabricmc:intermediary:$mc:v2@jar"
@@ -51,9 +77,9 @@ fun game(namespace: String, mc: String, forge: String = "") {
     }?.let { artifact("${name}Mappings", it) }
     val generate = tasks.register<GameApiTask>("prepare${name.replaceFirstChar(Char::uppercase)}") {
         this.namespace.set(namespace)
-        clientHash.set(hash)
+        clientHash.set(version.hash)
         officialHash.set(symbols)
-        client.from(clientJar)
+        client.from(clientJars.getValue(mc))
         if (officialNames != null) {
             official.from(officialNames)
         }

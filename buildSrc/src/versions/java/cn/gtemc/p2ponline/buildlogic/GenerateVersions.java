@@ -36,7 +36,7 @@ public final class GenerateVersions {
     private static final Path OUTPUT = Path.of(".gradle/versions");
     private static final Path CACHE = OUTPUT.resolve("metadata");
     private static final String FROM = "1.7.10";
-    private static final String THROUGH = "26.4";
+    private static final String THROUGH = "26.4.1";
     private static final String MOJANG = "https://piston-meta.mojang.com/";
     private static final String FABRIC = "https://meta.fabricmc.net/v2/versions/";
     private static final String NEO = "https://maven.neoforged.net/releases/net/neoforged/";
@@ -79,7 +79,7 @@ public final class GenerateVersions {
                 games.put(id, game);
             }
         }
-        if (games.size() != 77 || !games.containsKey(FROM) || !games.containsKey(THROUGH)) {
+        if (games.size() != 78 || !games.containsKey(FROM) || !games.containsKey(THROUGH)) {
             throw new IOException("Incomplete release history for " + FROM + " through " + THROUGH);
         }
 
@@ -102,14 +102,14 @@ public final class GenerateVersions {
         neo.remove("21.9.16-beta");
 
         var lines = new ArrayList<String>();
-        lines.add("minecraft,loader,loaderVersion,java,packFormat");
+        lines.add("minecraft,loader,loaderVersion,java");
         var missing = new ArrayList<String>();
         var counts = new TreeMap<String, Integer>();
         try (var pool = Executors.newFixedThreadPool(5)) {
             var java = new HashMap<String, Future<Integer>>();
             games.forEach((id, game) -> java.put(id, pool.submit(() -> javaVersion(game))));
             for (String id : games.keySet()) {
-                String suffix = "," + java.get(id).get() + "," + packFormat(id);
+                int release = java.get(id).get();
                 var choices = new TreeMap<String, String>();
                 if (fabric.contains(id)) {
                     choices.put("fabric", loader);
@@ -130,21 +130,22 @@ public final class GenerateVersions {
                     missing.add(id);
                 }
                 choices.forEach((kind, version) -> {
-                    lines.add(id + "," + kind + "," + version + suffix);
+                    lines.add(id + "," + kind + "," + version + "," + release);
                     counts.merge(kind, 1, Integer::sum);
                 });
             }
         }
-        if (counts.getOrDefault("fabric", 0) < 49 || counts.getOrDefault("forge", 0) < 57
-                || counts.getOrDefault("neoforge", 0) < 24) {
+        if (counts.getOrDefault("fabric", 0) < 50 || counts.getOrDefault("forge", 0) < 58
+                || counts.getOrDefault("neoforge", 0) < 25) {
             throw new IOException("Incomplete loader metadata for " + FROM + " through " + THROUGH + " " + counts);
         }
         var assets = new ArrayList<String>();
-        assets.add("minecraft,clientSha1,mappingsSha1");
+        assets.add("minecraft,clientSha1,mappingsSha1,legacyPackFormat");
         for (String id : games.keySet()) {
             if (missing.contains(id)) continue;
             String json = Files.readString(CACHE.resolve(id + ".json"));
-            assets.add(id + "," + asset(json, "client") + "," + asset(json, "client_mappings"));
+            String legacy = compareVersions(id, "1.14") < 0 ? legacyPackFormat(json) : "";
+            assets.add(id + "," + asset(json, "client") + "," + asset(json, "client_mappings") + "," + legacy);
         }
         writeCsv(OUTPUT.resolve("targets.csv"), lines);
         writeCsv(OUTPUT.resolve("clients.csv"), assets);
@@ -191,16 +192,18 @@ public final class GenerateVersions {
         });
     }
 
+    private static Map<String, String> object(String json, String key) {
+        var object = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\\{([^{}]*)}").matcher(json);
+        return object.find() ? fields(object.group(1)) : Map.of();
+    }
+
     private static String asset(String json, String key) throws IOException {
-        var object = Pattern.compile("\"" + key + "\"\\s*:\\s*\\{([^{}]*)}").matcher(json);
-        if (object.find()) {
-            var values = fields(object.group(1));
-            String sha = values.getOrDefault("sha1", "");
-            if (sha.matches("[0-9a-f]{40}") && values.getOrDefault("url", "").contains("/" + sha + "/")) {
-                return sha;
-            }
+        var values = object(json, key);
+        String sha = values.getOrDefault("sha1", "");
+        if (sha.matches("[0-9a-f]{40}") && values.getOrDefault("url", "").contains("/" + sha + "/")) {
+            return sha;
         }
-        if (key.equals("client_mappings")) return "";
+        if (values.isEmpty() && key.equals("client_mappings")) return "";
         throw new IOException("Missing official client hash");
     }
 
@@ -234,38 +237,24 @@ public final class GenerateVersions {
         return NUMBER.matcher(version).results().mapToInt(m -> Integer.parseInt(m.group())).toArray();
     }
 
-    // The launcher manifest omits resource pack formats
-    private static int packFormat(String id) {
-        return switch (id) {
-            case "1.7.10", "1.8", "1.8.1", "1.8.2", "1.8.3", "1.8.4", "1.8.5", "1.8.6", "1.8.7", "1.8.8", "1.8.9" -> 1;
-            case "1.9", "1.9.1", "1.9.2", "1.9.3", "1.9.4", "1.10", "1.10.1", "1.10.2" -> 2;
-            case "1.11", "1.11.1", "1.11.2", "1.12", "1.12.1", "1.12.2" -> 3;
-            case "1.13", "1.13.1", "1.13.2", "1.14", "1.14.1", "1.14.2", "1.14.3", "1.14.4" -> 4;
-            case "1.15", "1.15.1", "1.15.2", "1.16", "1.16.1" -> 5;
-            case "1.16.2", "1.16.3", "1.16.4", "1.16.5" -> 6;
-            case "1.17", "1.17.1" -> 7;
-            case "1.18", "1.18.1", "1.18.2" -> 8;
-            case "1.19", "1.19.1", "1.19.2" -> 9;
-            case "1.19.3" -> 12;
-            case "1.19.4" -> 13;
-            case "1.20", "1.20.1" -> 15;
-            case "1.20.2" -> 18;
-            case "1.20.3", "1.20.4" -> 22;
-            case "1.20.5", "1.20.6" -> 32;
-            case "1.21", "1.21.1" -> 34;
-            case "1.21.2", "1.21.3" -> 42;
-            case "1.21.4" -> 46;
-            case "1.21.5" -> 55;
-            case "1.21.6" -> 63;
-            case "1.21.7", "1.21.8" -> 64;
-            case "1.21.9", "1.21.10" -> 69;
-            case "1.21.11" -> 75;
-            case "26.1", "26.1.1", "26.1.2" -> 84;
-            case "26.2" -> 88;
-            case "26.3" -> 97;
-            case "26.4" -> 104;
-            default -> throw new IllegalArgumentException("Unknown resource pack format for " + id);
-        };
+    // Before 1.14 the client has no version.json. Its asset index points to the default resource pack.
+    private String legacyPackFormat(String json) throws Exception {
+        var index = object(json, "assetIndex");
+        String sha = index.getOrDefault("sha1", "");
+        String url = index.getOrDefault("url", "");
+        String path = "v1/packages/" + sha + "/" + index.get("id") + ".json";
+        if (!sha.matches("[0-9a-f]{40}") || !RELEASE.matcher(index.getOrDefault("id", "")).matches()
+                || !(url.equals(MOJANG + path) || url.equals("https://launchermeta.mojang.com/" + path))) {
+            throw new IOException("Unexpected asset index URL: " + url);
+        }
+        String assets = new String(fetch(sha + ".json", url, sha), UTF_8);
+        String hash = object(assets, "pack.mcmeta").getOrDefault("hash", "");
+        if (!hash.matches("[0-9a-f]{40}")) throw new IOException("Missing pack.mcmeta in " + url);
+        String packUrl = "https://resources.download.minecraft.net/" + hash.substring(0, 2) + "/" + hash;
+        String metadata = new String(fetch(hash + ".mcmeta", packUrl, hash), UTF_8);
+        String format = object(metadata, "pack").getOrDefault("pack_format", "");
+        if (!format.matches("[1-9][0-9]*")) throw new IOException("Invalid pack_format in " + packUrl);
+        return format;
     }
 
     private static String digest(byte[] data) throws Exception {

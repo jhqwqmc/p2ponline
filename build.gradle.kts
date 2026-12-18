@@ -18,8 +18,7 @@ data class Target(
     val mc: String,
     val loader: String,
     val loaderVersion: String,
-    val release: Int,
-    val pack: Int
+    val release: Int
 ) : Serializable {
     private val parts = mc.split('.').map(String::toInt)
     private val minor = parts[1]
@@ -87,6 +86,7 @@ data class Target(
         variant == "legacy" || module == "forge" -> "META-INF/mods.toml"
         else -> "META-INF/neoforge.mods.toml"
     }
+    val needsPack = descriptor == "mcmod.info" || descriptor == "META-INF/mods.toml"
     val resources = when {
         old -> "oldGui"
         variant == "forgeContext" -> "forgeModern"
@@ -155,8 +155,8 @@ data class Target(
 
 val matrix = providers.fileContents(layout.projectDirectory.file(".gradle/versions/targets.csv"))
     .asText.get().lineSequence().drop(1).filter(String::isNotBlank).map {
-        val (game, kind, loader, java, pack) = it.trim().split(',')
-        Target(game, kind, loader, java.toInt(), pack.toInt())
+        val (game, kind, loader, java) = it.trim().split(',')
+        Target(game, kind, loader, java.toInt())
     }.toList()
 
 // Reuse the same screen variants when building the loader-free client.
@@ -246,7 +246,7 @@ configurations.consumable("agentCore") {
     outgoing.artifact(core.flatMap { it.destinationDirectory }) { builtBy(core) }
 }
 
-fun classes(ref: String): Provider<out FileCollection> {
+fun projectFiles(ref: String): Provider<out FileCollection> {
     val (module, variant) = ref.split('/')
     val key = module.replace(":", "_") + variant
     val scope = configurations.dependencyScope("${key}Scope")
@@ -256,10 +256,10 @@ fun classes(ref: String): Provider<out FileCollection> {
     }
 }
 
-val bindings = targets.flatMap { listOfNotNull(it.hook, it.screen) }.distinct().associateWith(::classes)
+val bindings = targets.flatMap { listOfNotNull(it.hook, it.screen) }.distinct().associateWith(::projectFiles)
 val withEntry = targets.filter { !it.old && it.module != "fabric" }
 val api =
-    withEntry.distinctBy { it.variant }.associate { it.variant to classes(":${it.module}/${it.variant}Classpath") }
+    withEntry.distinctBy { it.variant }.associate { it.variant to projectFiles(":${it.module}/${it.variant}Classpath") }
 val entries = withEntry.distinctBy { it.variant to it.release }.associate { target ->
     val key = target.variant to target.release
     key to compileFor(
@@ -283,6 +283,11 @@ val generateLanguages = tasks.register<LanguageResources>("generateLanguages") {
     outputDirectory.set(layout.buildDirectory.dir("generated/languages"))
 }
 
+val packFormats = targets.filter { it.needsPack }.map { it.mc }.distinct().associateWith { mc ->
+    projectFiles(":game-api/packFormat" + mc.replace('.', '_')).flatMap { it.elements }
+        .map { it.single().asFile.readText().toInt() }
+}
+
 val artifacts = targets.associateWith { target ->
     val props = mapOf(
         "minecraft" to target.mc,
@@ -292,10 +297,10 @@ val artifacts = targets.associateWith { target ->
         "modDescription" to modDescription,
         "loaderMajor" to target.loaderVersion.substringBefore('.'),
         "fabricMinimum" to target.fabricMinimum.orEmpty(),
-        "packFormat" to target.pack.toString(),
         "addressConfig" to addressConfig,
         "fabricVersionMixin" to if (target.addressMixin) addressConfig else loginConfig
     )
+    val packFormat = if (target.needsPack) packFormats.getValue(target.mc) else null
     tasks.register<Jar>("jar_${target.id}") {
         group = "minecraft"
         archiveFileName.set(target.jarName(version.toString()))
@@ -347,9 +352,10 @@ val artifacts = targets.associateWith { target ->
             filesMatching(listOf(target.descriptor, "p2ponline.fabric.mixins.json", "version.properties")) {
                 expand(props)
             }
-            filesMatching("pack.mcmeta") {
-                filter { line: String ->
-                    line.replace("\"\${packFormat}\"", props.getValue("packFormat"))
+            if (packFormat != null) {
+                filesMatching("pack.mcmeta") {
+                    val format = packFormat.get().toString()
+                    filter { line: String -> line.replace("\"\${packFormat}\"", format) }
                 }
             }
             if (target.needsHeaderLogo) {
@@ -361,6 +367,7 @@ val artifacts = targets.associateWith { target ->
             }
         }
         inputs.properties(props)
+        if (packFormat != null) inputs.property("packFormat", packFormat)
         inputs.property("needsHeaderLogo", target.needsHeaderLogo)
         inputs.property("iconPath", target.icon)
         manifest.attributes(
@@ -381,6 +388,9 @@ abstract class VerifyMods : DefaultTask() {
 
     @get:Input
     abstract val expected: MapProperty<String, Target>
+
+    @get:Input
+    abstract val expectedPackFormats: MapProperty<String, Int>
 
     @get:OutputFile
     abstract val report: RegularFileProperty
@@ -437,11 +447,12 @@ abstract class VerifyMods : DefaultTask() {
             required("p2ponline/$path")
         }
 
-        if (target.descriptor != "mcmod.info" && target.descriptor != "META-INF/mods.toml") return
+        if (!target.needsPack) return
+        val format = expectedPackFormats.get().getValue(target.mc)
         val json = getInputStream(required("pack.mcmeta")).use { JsonSlurper().parse(it) as Map<*, *> }
         val pack = json["pack"] as Map<*, *>
-        check(pack["pack_format"] == target.pack &&
-                listOf("min_format", "max_format").all { it !in pack || pack[it] == target.pack }) {
+        check(pack["pack_format"] == format &&
+                listOf("min_format", "max_format").all { it !in pack || pack[it] == format }) {
             "Invalid pack format in $name for Minecraft ${target.mc}"
         }
     }
@@ -558,6 +569,7 @@ val verifyMods = tasks.register<VerifyMods>("verifyMods") {
     group = "verification"
     jars.from(artifacts.values)
     expected.set(targets.associateBy { it.jarName(version.toString()) })
+    packFormats.forEach { (mc, format) -> expectedPackFormats.put(mc, format) }
     report.set(layout.buildDirectory.file("reports/targets.csv"))
 }
 
