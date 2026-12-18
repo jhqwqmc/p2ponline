@@ -159,6 +159,10 @@ val matrix = providers.fileContents(layout.projectDirectory.file(".gradle/versio
         Target(game, kind, loader, java.toInt(), pack.toInt())
     }.toList()
 
+// Reuse the same screen variants when building the loader-free client.
+extra.set("vanillaScreens", matrix.filter { it.old || it.mc == "1.13.2" || it.module == "fabric" }
+    .associate { it.mc to (it.screen ?: it.hook) })
+
 fun selection(key: String) = providers.gradleProperty(key).orNull?.split(',')?.map(String::trim)
 val games = selection("mc")
 val loaders = selection("loader")
@@ -234,8 +238,12 @@ dependencies.add(gameLoggingApi.name, libs.log4j.api)
 val gameLogging = configurations.resolvable("gameLogging") {
     extendsFrom(gameLoggingApi.get())
 }
-val bases = targets.map { it.release }.distinct().associateWith {
+val bases = (targets.map { it.release } + 8).distinct().associateWith {
     compileFor("Core", it, prepareSources, gameLogging.get())
+}
+configurations.consumable("agentCore") {
+    val core = bases.getValue(8)
+    outgoing.artifact(core.flatMap { it.destinationDirectory }) { builtBy(core) }
 }
 
 fun classes(ref: String): Provider<out FileCollection> {
@@ -568,6 +576,7 @@ tasks.check {
 }
 tasks.assemble {
     dependsOn(artifacts.values)
+    if (games == null && loaders == null) dependsOn(":agent:jar")
 }
 tasks.register("buildAll") {
     group = "build"

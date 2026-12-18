@@ -16,16 +16,14 @@ import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiShareToLan;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.multiplayer.GuiConnecting;
-import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.resources.I18n;
-import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.server.integrated.IntegratedServer;
 import org.lwjgl.input.Mouse;
 
 import java.util.List;
 
-// SRG names for Forge 1.7.10 through 1.12.2
-class LegacyGui extends GuiScreen implements MenuView {
+// SRG names for Minecraft 1.7.10 through 1.12.2
+public class LegacyGui extends GuiScreen implements MenuView {
     private static final int P2P_ID = 0x503250;
 
     private final GuiScreen parent;
@@ -67,7 +65,7 @@ class LegacyGui extends GuiScreen implements MenuView {
         return value.isEmpty() || key.equals(value) ? fallback : value;
     }
 
-    static void addLauncher(GuiScreen menu, List<GuiButton> buttons) {
+    public static void addLauncher(GuiScreen menu, List<GuiButton> buttons) {
         LauncherPlacement.Scene scene;
         if (menu instanceof GuiMainMenu) {
             scene = LauncherPlacement.Scene.TITLE;
@@ -85,10 +83,10 @@ class LegacyGui extends GuiScreen implements MenuView {
             if (button instanceof Launcher) return;
             if (button.field_146125_m) {
                 placement.avoid(button.field_146128_h, button.field_146129_i, button.func_146117_b(),
-                        P2POnlineForge.ClientEvents.buttonHeight(button));
+                        LegacyPlatform.buttonHeight(button));
             }
         }
-        buttons.add(new Launcher(placement.x(), placement.y()));
+        buttons.add(LegacyPlatform.launcher(menu, placement.x(), placement.y()));
     }
 
     static boolean open(GuiScreen parent, GuiButton button) {
@@ -213,7 +211,7 @@ class LegacyGui extends GuiScreen implements MenuView {
 
     @Override
     public void addInput(RoomPanel.Control control) {
-        input = P2POnlineForge.ClientEvents.newInput(field_146289_q, field_146294_l / 2 + control.x,
+        input = LegacyPlatform.newInput(field_146289_q, field_146294_l / 2 + control.x,
                 field_146295_m / 2 + control.y, control.width, control.height);
         input.func_146203_f(control.maxLength);
         input.func_146180_a(control.text);
@@ -254,16 +252,7 @@ class LegacyGui extends GuiScreen implements MenuView {
             return false;
         }
         GuiScreen previous = current == this ? parent : current;
-        // The NBT factory works across the 1.8.x ServerData constructor change
-        NBTTagCompound entry = new NBTTagCompound();
-        entry.func_74778_a("name", "P2P");
-        entry.func_74778_a("ip", "127.0.0.1:" + port);
-        ServerData server = ServerData.func_78837_a(entry);
-        // Joining from the title screen skips FML setup in GuiMultiplayer
-        if (!(previous instanceof GuiMultiplayer)) {
-            P2POnlineForge.ClientEvents.fml().setupServerList();
-        }
-        P2POnlineForge.ClientEvents.fml().connectToServer(previous, server);
+        LegacyPlatform.connect(client, previous, port);
         return true;
     }
 
@@ -304,7 +293,7 @@ class LegacyGui extends GuiScreen implements MenuView {
         }
     }
 
-    private static final class Launcher extends GuiButton {
+    static class Launcher extends GuiButton {
         Launcher(int x, int y) {
             super(P2P_ID, x, y, LauncherPlacement.WIDTH, LauncherPlacement.HEIGHT, "P2P");
         }

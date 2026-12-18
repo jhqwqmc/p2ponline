@@ -24,12 +24,12 @@ import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.UnaryOperator;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.zip.Deflater;
@@ -56,7 +56,7 @@ public final class GameApi {
 
     public static void generate(String namespace, Path client, Path mappings, Path official, Path output)
             throws IOException {
-        var names = readMappings(namespace, mappings, official);
+        var names = readMappings(namespace, mappings, official, false);
         if ("srg".equals(namespace)) {
             // Forge uses Mojang's class names with MCPConfig member names
             readOfficialClassNames(official, names);
@@ -107,7 +107,7 @@ public final class GameApi {
         }
     }
 
-    private static Names readMappings(String namespace, Path mappings, Path official) throws IOException {
+    static Names readMappings(String namespace, Path mappings, Path official, boolean reverse) throws IOException {
         var tree = new MemoryMappingTree();
         boolean forgeLogin = "mcp".equals(namespace);
         MappingVisitor visitor = new ForwardingMappingVisitor(tree) {
@@ -127,6 +127,10 @@ public final class GameApi {
                     new MappingSourceNsSwitch(visitor, MappingUtil.NS_TARGET_FALLBACK));
             case "legacy", "mcp", "srg", "intermediary" -> {
                 boolean legacy = "legacy".equals(namespace);
+                if (reverse) {
+                    visitor = new MappingSourceNsSwitch(visitor,
+                            "intermediary".equals(namespace) ? namespace : MappingUtil.NS_TARGET_FALLBACK);
+                }
                 try (var zip = new ZipFile(mappings.toFile())) {
                     var entry = switch (namespace) {
                         case "legacy" -> zip.stream()
@@ -182,12 +186,7 @@ public final class GameApi {
                     continue;
                 }
 
-                var parents = new ArrayList<String>();
-                if (reader.getSuperName() != null) {
-                    parents.add(reader.getSuperName());
-                }
-                Collections.addAll(parents, reader.getInterfaces());
-                names.parents.put(name, parents);
+                names.addParents(reader, UnaryOperator.identity());
 
                 String owner = names.map(name);
                 declarations.put(name, MIXIN_TARGETS.contains(owner) ? bytes : createStub(reader, names, owner));
@@ -233,7 +232,7 @@ public final class GameApi {
         return writer.toByteArray();
     }
 
-    private static final class Names extends Remapper {
+    static final class Names extends Remapper {
         final MappingTreeView members;
         final boolean forgeLogin;
         final Map<String, String> classes = new HashMap<>();
@@ -248,6 +247,17 @@ public final class GameApi {
                     classes.put(type.getSrcName(), type.getDstName(0));
                 }
             }
+        }
+
+        void addParents(ClassReader reader, UnaryOperator<String> toSource) {
+            var bases = new ArrayList<String>();
+            if (reader.getSuperName() != null) {
+                bases.add(toSource.apply(reader.getSuperName()));
+            }
+            for (String parent : reader.getInterfaces()) {
+                bases.add(toSource.apply(parent));
+            }
+            parents.put(toSource.apply(reader.getClassName()), bases);
         }
 
         @Override

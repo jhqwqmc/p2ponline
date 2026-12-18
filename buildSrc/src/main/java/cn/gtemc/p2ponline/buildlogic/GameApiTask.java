@@ -87,7 +87,7 @@ public abstract class GameApiTask extends DefaultTask {
         return Files.isRegularFile(output) && Files.mismatch(source, output) == -1;
     }
 
-    private static Path verified(ConfigurableFileCollection inputs, String expected) throws IOException {
+    static Path verified(ConfigurableFileCollection inputs, String expected) throws IOException {
         if (expected.isEmpty()) {
             return null;
         }

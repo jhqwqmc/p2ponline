@@ -4,7 +4,7 @@ import cn.gtemc.p2ponline.client.WorldRooms;
 import net.minecraft.client.Minecraft;
 import net.minecraft.server.integrated.IntegratedServer;
 
-final class LegacyWorlds {
+public final class LegacyWorlds {
     private LegacyWorlds() {
     }
 
@@ -13,7 +13,7 @@ final class LegacyWorlds {
         return client.func_71387_A() ? client.func_71401_C() : null;
     }
 
-    static void tick() {
+    public static void tick() {
         WorldRooms.tickJoin();
         Minecraft client = Minecraft.func_71410_x();
         IntegratedServer server = runningServer(client);

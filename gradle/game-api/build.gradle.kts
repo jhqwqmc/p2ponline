@@ -12,7 +12,7 @@ tasks.register("prepareIde") {
 
 // IDEA imports every source set, including versions outside the selected build
 if (providers.systemProperty("idea.sync.active").orNull == "true" && gradle.startParameter.taskNames.isEmpty()) {
-    gradle.startParameter.setTaskNames(listOf(":game-api:prepareIde"))
+    gradle.startParameter.setTaskNames(listOf(":game-api:prepareIde", ":agent:prepareAsm"))
 }
 
 val versions = providers.fileContents(rootProject.layout.projectDirectory.file(".gradle/versions/clients.csv"))

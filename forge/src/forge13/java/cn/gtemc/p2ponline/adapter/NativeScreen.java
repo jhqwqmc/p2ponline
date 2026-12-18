@@ -5,6 +5,7 @@ import cn.gtemc.p2ponline.client.MenuController;
 import cn.gtemc.p2ponline.client.MenuView;
 import cn.gtemc.p2ponline.client.RoomPanel;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiConnecting;
 import net.minecraft.client.gui.GuiIngameMenu;
 import net.minecraft.client.gui.GuiMainMenu;
@@ -13,7 +14,6 @@ import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiShareToLan;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.server.integrated.IntegratedServer;
-import net.minecraftforge.fml.client.gui.GuiButtonClickConsumer;
 
 public final class NativeScreen extends GuiScreen implements MenuView {
     private final GuiScreen parent;
@@ -179,9 +179,14 @@ public final class NativeScreen extends GuiScreen implements MenuView {
 
     @Override
     public void addButton(RoomPanel.Control control, Runnable action) {
-        GuiButtonClickConsumer button = new GuiButtonClickConsumer(field_146292_n.size(),
+        GuiButton button = new GuiButton(field_146292_n.size(),
                 field_146294_l / 2 + control.x, field_146295_m / 2 + control.y,
-                control.width, control.height, control.text, (x, y) -> action.run());
+                control.width, control.height, control.text) {
+            @Override
+            public void func_194829_a(double x, double y) {
+                action.run();
+            }
+        };
         button.field_146124_l = control.enabled;
         func_189646_b(button);
         controller.track(control, button::func_146115_a);

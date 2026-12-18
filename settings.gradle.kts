@@ -65,6 +65,6 @@ dependencyResolutionManagement {
     }
 }
 
-include("common", "client", "fabric", "forge", "neoforge")
+include("common", "client", "fabric", "forge", "neoforge", "agent")
 include("game-api", "client:vanilla")
 project(":game-api").projectDir = file("gradle/game-api")

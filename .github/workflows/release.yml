@@ -46,6 +46,9 @@ jobs:
           done < .gradle/versions/targets.csv
           (( ${#files[@]} > 0 ))
           diff -u <(printf '%s\n' "${files[@]##*/}" | sort) <(tail -n +2 build/reports/targets.csv | cut -d, -f1 | sort)
+          agent="target/client/agent/p2ponline-agent-$version.jar"
+          [[ -s "$agent" ]]
+          files+=("$agent")
 
           # A cancelled upload can leave a draft without a tag, or a tag without a release
           state=$(gh api graphql -f owner="$GITHUB_REPOSITORY_OWNER" -f name="${GITHUB_REPOSITORY#*/}" \
