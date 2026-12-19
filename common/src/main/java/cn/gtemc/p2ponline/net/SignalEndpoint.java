@@ -30,8 +30,16 @@ final class SignalEndpoint {
         String path = uri.getRawPath();
         endpoint = host + ":" + port + (path.equals("/") ? "" : path);
         // Preserve MQTT keys while keeping other protocols on the same host separate
-        key = kind == Kind.MQTT ? url : kind.name().toLowerCase(Locale.ROOT) + "+" + scheme
+        key = kind == Kind.EASYTIER ? "easytier+rpc://" + endpoint :
+                kind == Kind.MQTT ? url : kind.name().toLowerCase(Locale.ROOT) + "+" + scheme
                 + "://" + host + ":" + port + (path.isEmpty() ? "/" : path);
+    }
+
+    static SignalEndpoint easyTier(String address) {
+        if (!RelayCatalog.easyTier(address) || !NodeCatalog.validHostPort(address.substring(6))) {
+            throw new IllegalArgumentException("Invalid EasyTier signal address");
+        }
+        return new SignalEndpoint(Kind.EASYTIER, address, "EasyTier");
     }
 
     static SignalEndpoint parse(String type, String value) {
@@ -113,6 +121,11 @@ final class SignalEndpoint {
 
     void probe() throws IOException {
         switch (kind) {
+            case EASYTIER:
+                if (!EasyTierRelay.probeSignal(url, PUBLIC)) {
+                    throw new IOException("EasyTier discovery unavailable");
+                }
+                break;
             case MQTT:
                 try (Signal client = connect(RoomSignals.topic(Invite.random(32)), false, (t, b) -> {
                 })) {
@@ -149,6 +162,6 @@ final class SignalEndpoint {
     }
 
     enum Kind {
-        MQTT, NOSTR, NTFY, PEERJS, WEBTORRENT
+        MQTT, NOSTR, NTFY, PEERJS, WEBTORRENT, EASYTIER
     }
 }

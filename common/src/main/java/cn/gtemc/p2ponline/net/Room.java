@@ -164,7 +164,7 @@ public final class Room implements AutoCloseable {
 
     public int signalCount() {
         RoomSignals active = signals;
-        return active == null ? 0 : active.count();
+        return routes.signalCount() + (active == null ? 0 : active.count());
     }
 
     public int relayCount() {
@@ -215,10 +215,10 @@ public final class Room implements AutoCloseable {
                 mailbox = routes.mailbox(lookup.mailbox);
             }
             if (managed && lookup != null) {
-                signals = new RoomSignals(lookup.address, localId, host, routes::signal);
-                signals.start();
+                signals = new RoomSignals(lookup.address, localId, host, (slot, from, bytes) ->
+                        routes.signal(from, bytes, reply -> signals.reply(slot, from, reply)));
             }
-            routes.start(identity, relayOnly);
+            routes.start(identity, relayOnly, roomCode, signals == null ? Collections.emptyMap() : signals.start());
             if (cancelled) return;
             started = now();
             if (host) {
@@ -339,6 +339,7 @@ public final class Room implements AutoCloseable {
             }
             if (lastTry == 0 || now - lastTry >= (elapsed < 4000 ? 600 : 2500)) {
                 lastTry = now;
+                routes.discover(hello);
                 if (signals != null) {
                     signals.send(hello);
                 }
@@ -414,8 +415,8 @@ public final class Room implements AutoCloseable {
         if (p.sender != null && host && p.bytes[0] == RoomCode.QUERY) {
             if (paused) return;
             byte[] response = lookup.answer(p.sender, p.bytes, invite);
-            if (p.relay == -2 && signals != null) {
-                signals.reply(p.signalSlot, p.sender, response);
+            if (p.reply != null) {
+                p.reply.accept(response);
             } else {
                 routes.relay(p.relay, p.sender, response);
             }
@@ -446,6 +447,7 @@ public final class Room implements AutoCloseable {
             if (paused) return;
             Wire.Offer offer = Wire.read(invite, p.bytes, null, accepts);
             if (p.sender != null && !Arrays.equals(p.sender, offer.sender)) return;
+            if (p.reply != null) p.reply.accept(EMPTY);
             for (Peer peer : peers.values()) {
                 if (Arrays.equals(peer.id, offer.sender)) {
                     if (Arrays.equals(p.bytes, peer.request)) {

@@ -1,9 +1,9 @@
-First-run recommendations
+Node directory
 
-p2ponline/nodes/first-run.tsv lists normalized service addresses by priority
-within each service. The 2026-12-15 check merged the bundled JSON lists with
-the public sources below, deduplicated typed endpoints and kept only the
-successful checks. No timing data from that check is distributed.
+The Update nodes workflow collects public endpoints in a single file.
+Client builds bundle the file. Manual updates use the same URL.
+https://raw.githubusercontent.com/jhqwqmc/p2ponline/nodes/nodes.json
+Clients measure reachability and latency locally.
 
 STUN directory
 
@@ -13,7 +13,7 @@ removes duplicates and filters private addresses.
 
 pradt2, always-online-stun (nodes-pradt2-MIT.txt)
 https://github.com/pradt2/always-online-stun/tree/8f0743dbcd86ba96af9010bd033bcc89476116d9
-The optional refresh reads the maintained valid_hosts.txt file.
+The workflow reads the maintained valid_hosts.txt file.
 https://raw.githubusercontent.com/pradt2/always-online-stun/master/valid_hosts.txt
 
 ilsdevrep, stun-servers-list (nodes-ilsdevrep-MIT.txt)
@@ -28,14 +28,10 @@ Public Brokers, MQTT Community Wiki, by mqtt.org community members
 https://github.com/mqtt/mqtt.org/wiki/public_brokers
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).
 https://creativecommons.org/licenses/by/4.0/
-The client extracts supported anonymous endpoints from the table, normalizes
+The workflow extracts supported anonymous endpoints from the table, normalizes
 their addresses and merges them with the bundled list.
 
 Additional signaling and relay directories
-
-On manual refresh, the client can fetch the following public directories.
-Only validated endpoints are kept. The source code of external servers
-and the downloaded directory files are not included in the mod.
 
 Nostr endpoints
 https://github.com/sesseor/nostr-relays-list
@@ -45,3 +41,25 @@ iroh production relay hostnames
 https://github.com/n0-computer/iroh/blob/main/iroh/src/defaults.rs
 Piping Server public instances (built-in ppng.io)
 https://github.com/nwtgck/piping-server#public-servers
+
+EasyTier shared nodes
+
+Public node directories
+https://ruixuan.online/uptime/easytierv2/
+https://ruixuan.online/uptime/easytierv2/api/nodes
+https://info.qtet.cn/uptime/easytier
+https://info.qtet.cn/uptime/api/status-page/easytier
+https://upt.qicwken.cn/status/easytier
+https://upt.qicwken.cn/api/status-page/easytier
+https://uptime.qtet.cn/status/qteasytier
+https://uptime.qtet.cn/api/status-page/qteasytier
+Shanghai public nodes
+https://akkio.cc/ (discovery and relay)
+https://easytier.dreamlife.indevs.in/ (discovery only)
+Community guidance for Minecraft
+https://github.com/EasyTier/EasyTier/issues/1566
+Protocol references for the Java implementation
+https://github.com/EasyTier/EasyTier/blob/v2.6.4/easytier/src/tunnel/packet_def.rs
+https://github.com/EasyTier/EasyTier/blob/v2.6.4/easytier/src/proto/peer_rpc.proto
+https://github.com/EasyTier/EasyTier/blob/v2.7.1/easytier-proto/proto/common.proto
+https://github.com/EasyTier/EasyTier/blob/v2.7.1/easytier-core/src/packet/stun.rs

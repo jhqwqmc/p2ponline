@@ -6,12 +6,19 @@ import java.security.KeyPair;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -21,6 +28,7 @@ final class Routes implements AutoCloseable {
     private final BlockingQueue<Packet> incoming;
     private final Network network;
     private final CountDownLatch shutdown = new CountDownLatch(1);
+    private final Set<EasyTierRelay> discovery = ConcurrentHashMap.newKeySet();
     private volatile AtomicReferenceArray<Relay> relays;
     private volatile boolean closed;
     private volatile boolean relayOnly;
@@ -47,10 +55,12 @@ final class Routes implements AutoCloseable {
     static List<Integer> relayOrder(List<String> hosts) {
         // Older peers need an original region among the first two iroh connections
         List<Integer> order = new ArrayList<>();
-        int piping = hosts.indexOf(RelayPiping.HOST);
+        List<Integer> fixed = new ArrayList<>();
         int anchor = -1;
         for (int i = 0; i < hosts.size(); i++) {
-            if (i != piping) {
+            if (RelayPiping.HOST.equals(hosts.get(i)) || RelayCatalog.easyTier(hosts.get(i))) {
+                fixed.add(i);
+            } else {
                 order.add(i);
             }
             if (anchor < 0 && IrohRelay.DEFAULT_SERVERS.contains(hosts.get(i))) {
@@ -61,10 +71,7 @@ final class Routes implements AutoCloseable {
         if (position > 1) {
             order.add(1, order.remove(position));
         }
-        // Keep Piping at its measured rank when reordering iroh regions
-        if (piping >= 0) {
-            order.add(piping, piping);
-        }
+        for (int i : fixed) order.add(i, i);
         return order;
     }
 
@@ -97,17 +104,31 @@ final class Routes implements AutoCloseable {
     Routes mailbox(KeyPair identity) {
         Routes result = new Routes(network, incoming);
         result.prefer(-1);
-        result.startRelays(identity);
+        result.startRelays(identity, null, Collections.emptyMap());
         return result;
     }
 
-    private void startRelays(KeyPair identity) {
+    private void startRelays(KeyPair identity, String roomCode, Map<String, Long> signals) {
         listening = !searching;
-        if (network.managed) {
+        if (network.managed || network.hosts != null) {
             List<String> hosts = network.hosts();
             relays = new AtomicReferenceArray<>(hosts.size());
             piping = hosts.indexOf(RelayPiping.HOST);
             order = relayOrder(hosts);
+            if (roomCode == null) {
+                order.removeIf(network::easyTier);
+            } else {
+                Set<String> endpoints = new LinkedHashSet<>(signals.keySet());
+                for (String host : hosts) {
+                    if (RelayCatalog.easyTier(host)) endpoints.add(host);
+                }
+                for (String endpoint : endpoints) {
+                    int index = hosts.indexOf(endpoint); // -1 for discovery only
+                    long rpc = signals.getOrDefault(endpoint, Long.MAX_VALUE);
+                    long data = index < 0 ? Long.MAX_VALUE : relayDelay(order.indexOf(index), order.size(), false);
+                    worker("easytier", () -> maintainEasyTier(endpoint, index, identity, roomCode, rpc, data));
+                }
+            }
         } else {
             order = new ArrayList<>();
             for (int i = 0; i < relays.length(); i++) {
@@ -115,13 +136,14 @@ final class Routes implements AutoCloseable {
             }
         }
         for (int index : order) {
+            if (network.easyTier(index)) continue;
             worker("relay-" + index, () -> maintain(index, identity));
         }
     }
 
-    void start(KeyPair identity, boolean forceRelay) {
+    void start(KeyPair identity, boolean forceRelay, String roomCode, Map<String, Long> signals) {
         relayOnly = forceRelay;
-        startRelays(identity);
+        startRelays(identity, roomCode, network.managed ? signals : network.signals);
         if (!forceRelay) {
             startUdp(true);
         }
@@ -164,6 +186,65 @@ final class Routes implements AutoCloseable {
         }
     }
 
+    private BiConsumer<byte[], byte[]> receiver(int index) {
+        return (sender, bytes) -> {
+            if (!closed && sender.length == 32 && bytes.length > 0 && bytes.length <= MTU) {
+                incoming.offer(new Packet(index, sender, bytes, null));
+            }
+        };
+    }
+
+    private void maintainEasyTier(String endpoint, int index, KeyPair identity, String code,
+                                  long rpcDelay, long dataDelay) {
+        int backoff = 5000;
+        long started = System.nanoTime();
+        boolean rpc = rpcDelay != Long.MAX_VALUE;
+        SignalSocket.AddressPolicy allowed = network.managed ? SignalSocket.PUBLIC : network.accepts::test;
+        try {
+            if (shutdown.await(Math.min(rpcDelay, dataDelay), TimeUnit.MILLISECONDS)) return;
+            while (!closed && (index >= 0 || listening || searching)) {
+                try (EasyTierRelay relay = EasyTierRelay.connect(endpoint, allowed, code, listening,
+                        IrohRelay.publicId(identity), index < 0 ? null : receiver(index), rpc ? this::signal : null)) {
+                    if (closed) return;
+                    boolean dataReady = false;
+                    boolean rpcReady = false;
+                    try {
+                        while (!closed && relay.isOpen()) {
+                            long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+                            long wait = 1000;
+                            if (index >= 0 && !dataReady) {
+                                if (elapsed >= dataDelay) {
+                                    relays.set(index, relay);
+                                    dataReady = true;
+                                } else wait = Math.min(wait, dataDelay - elapsed);
+                            }
+                            if (rpc && (listening || searching)) {
+                                if (!rpcReady && elapsed >= rpcDelay) {
+                                    discovery.add(relay);
+                                    rpcReady = true;
+                                } else if (!rpcReady) wait = Math.min(wait, rpcDelay - elapsed);
+                            } else if (!listening && !searching) {
+                                if (index < 0) return;
+                                if (rpcReady) discovery.remove(relay);
+                                rpcReady = false;
+                            }
+                            shutdown.await(wait, TimeUnit.MILLISECONDS);
+                        }
+                    } finally {
+                        discovery.remove(relay);
+                        if (index >= 0) relays.set(index, null);
+                    }
+                    backoff = 5000;
+                } catch (IOException | RuntimeException offline) {
+                }
+                shutdown.await(backoff, TimeUnit.MILLISECONDS);
+                backoff = Math.min(60000, backoff * 2);
+            }
+        } catch (InterruptedException cancelled) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     private void maintain(int index, KeyPair identity) {
         int backoff = 5000;
         String key = network.managed ? RelayCatalog.key(network.hosts.get(index)) : null;
@@ -177,11 +258,7 @@ final class Routes implements AutoCloseable {
                     continue;
                 }
                 long start = System.nanoTime();
-                try (Relay relay = network.factory.connect(index, identity, (sender, bytes) -> {
-                    if (!closed && sender.length == 32 && bytes.length > 0 && bytes.length <= MTU) {
-                        incoming.offer(new Packet(index, sender, bytes, null));
-                    }
-                })) {
+                try (Relay relay = network.factory.connect(index, identity, receiver(index))) {
                     if (closed) return;
                     if (network.managed) {
                         NodeDirectory.measured(key, NodeDirectory.elapsed(start));
@@ -253,7 +330,7 @@ final class Routes implements AutoCloseable {
         int current = preferred;
         if (index == current) return false;
         // A UDP welcome can precede any shared relay, so keep looking for a fallback
-        if (!listening && current < 0 && (relayOnly || lastUnmatched != 0
+        if (!listening && !available(current) && (relayOnly || lastUnmatched != 0
                 && System.nanoTime() - lastUnmatched < TimeUnit.SECONDS.toNanos(5))) {
             return false;
         }
@@ -262,10 +339,10 @@ final class Routes implements AutoCloseable {
             return !listening && (current < 0 || available(current));
         }
         // An early Piping match must leave both iroh regions available for probes
-        int ahead = current != piping && available(current) ? 1 : 0;
+        int ahead = current != piping && !network.easyTier(current) && available(current) ? 1 : 0;
         for (int i : order) {
             if (i == index) break;
-            if (i != current && i != piping && available(i)) {
+            if (i != current && i != piping && !network.easyTier(i) && available(i)) {
                 ahead++;
             }
         }
@@ -312,7 +389,7 @@ final class Routes implements AutoCloseable {
                     source = publicMapping(candidates, udp.getLocalPort(), d.getPort());
                     if (source == null) continue;
                 }
-                incoming.offer(new Packet(-1, null, Arrays.copyOf(buf, d.getLength()), source, -1, hairpin));
+                incoming.offer(new Packet(-1, null, Arrays.copyOf(buf, d.getLength()), source, null, hairpin));
             } catch (java.net.SocketTimeoutException idle) {
                 // Recheck the binding on timeout
             } catch (IOException stopped) {
@@ -321,9 +398,22 @@ final class Routes implements AutoCloseable {
         }
     }
 
-    void signal(int slot, byte[] from, byte[] bytes) {
+    int signalCount() {
+        return discovery.size();
+    }
+
+    void discover(byte[] request) {
+        for (EasyTierRelay relay : discovery) {
+            try {
+                relay.signal(request);
+            } catch (IOException offline) {
+            }
+        }
+    }
+
+    void signal(byte[] from, byte[] bytes, Consumer<byte[]> reply) {
         if (!closed) {
-            incoming.offer(new Packet(-2, from, bytes, null, slot));
+            incoming.offer(new Packet(-2, from, bytes, null, reply, false));
         }
     }
 
@@ -380,6 +470,8 @@ final class Routes implements AutoCloseable {
         }
         // Interrupting class loading can close the shared ZIP channel on older Forge loaders
         shutdown.countDown();
+        for (EasyTierRelay channel : discovery) channel.close();
+        discovery.clear();
         for (int i = 0; i < relays.length(); i++) {
             Relay r = relays.getAndSet(i, null);
             if (r != null) {
@@ -390,23 +482,19 @@ final class Routes implements AutoCloseable {
 
     static final class Packet {
         final int relay;
-        final int signalSlot;
+        final Consumer<byte[]> reply;
         final byte[] sender;
         final byte[] bytes;
         final InetSocketAddress source;
         final boolean hairpin;
 
         Packet(int relay, byte[] sender, byte[] bytes, InetSocketAddress source) {
-            this(relay, sender, bytes, source, -1);
+            this(relay, sender, bytes, source, null, false);
         }
 
-        Packet(int relay, byte[] sender, byte[] bytes, InetSocketAddress source, int signalSlot) {
-            this(relay, sender, bytes, source, signalSlot, false);
-        }
-
-        private Packet(int relay, byte[] sender, byte[] bytes, InetSocketAddress source, int signalSlot, boolean hairpin) {
+        private Packet(int relay, byte[] sender, byte[] bytes, InetSocketAddress source, Consumer<byte[]> reply, boolean hairpin) {
             this.relay = relay;
-            this.signalSlot = signalSlot;
+            this.reply = reply;
             this.sender = sender;
             this.bytes = bytes;
             this.source = source;
@@ -421,14 +509,36 @@ final class Routes implements AutoCloseable {
         final Predicate<InetAddress> accepts;
         final boolean managed;
         private List<String> hosts;
+        private final Map<String, Long> signals = new LinkedHashMap<>();
 
         Network(Relay.Factory factory, int count, Function<DatagramSocket, List<InetSocketAddress>> discover,
                 Predicate<InetAddress> accepts, boolean managed) {
             this.managed = managed;
-            this.factory = managed ? (i, key, receive) -> RelayCatalog.connect(hosts.get(i), key, receive) : factory;
+            this.factory = factory != null ? factory : (i, key, receive) -> RelayCatalog.connect(hosts.get(i), key, receive);
             this.count = count;
             this.discover = discover;
             this.accepts = accepts;
+        }
+
+        Network(List<String> endpoints, Predicate<InetAddress> accepts) {
+            this(endpoints, Collections.emptyList(), udp -> Collections.emptyList(), accepts);
+        }
+
+        Network(List<String> endpoints, List<String> signalEndpoints,
+                Function<DatagramSocket, List<InetSocketAddress>> discover, Predicate<InetAddress> accepts) {
+            this(endpoints, signalEndpoints, discover, accepts, null);
+        }
+
+        Network(List<String> endpoints, List<String> signalEndpoints,
+                Function<DatagramSocket, List<InetSocketAddress>> discover, Predicate<InetAddress> accepts,
+                Relay.Factory factory) {
+            this(factory, endpoints.size(), discover, accepts, false);
+            hosts = new ArrayList<>(endpoints);
+            for (String endpoint : signalEndpoints) signals.put(endpoint, 0L);
+        }
+
+        private boolean easyTier(int index) {
+            return index >= 0 && hosts != null && RelayCatalog.easyTier(hosts.get(index));
         }
 
         static Network production() {

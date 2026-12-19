@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -20,6 +21,9 @@ final class CustomNodes {
     private final Set<String> stun = new LinkedHashSet<>();
     private final Set<SignalEndpoint> signals = new LinkedHashSet<>();
     final Set<String> relays = new LinkedHashSet<>();
+    final Set<String> easyTierRelays = new LinkedHashSet<>();
+    final Set<String> easyTierSignals = new LinkedHashSet<>();
+    final Set<String> easyTierStun = new LinkedHashSet<>();
 
     CustomNodes(Path directory) {
         createIfMissing(directory);
@@ -43,6 +47,17 @@ final class CustomNodes {
     }
 
     private void add(String key, String address) {
+        String normalized = address.toLowerCase(Locale.ROOT);
+        if (normalized.startsWith("easytier+")) normalized = normalized.substring("easytier+".length());
+        boolean udp = key.equals("stun");
+        if (normalized.startsWith(udp ? "udp://" : "tcp://")) {
+            Set<String> targets = udp ? easyTierStun : key.equals("relay") ? easyTierRelays : easyTierSignals;
+            String hostPort = normalized.substring(6);
+            if (targets.size() < RelayCatalog.MAX_EASYTIER && NodeCatalog.validHostPort(hostPort)) {
+                targets.add(udp ? Stun.EASYTIER + hostPort : normalized);
+            }
+            return;
+        }
         switch (key) {
             case "stun":
                 NodeCatalog.addStun(stun, address.startsWith("stun://") ? address.substring(7) : address);
@@ -79,15 +94,18 @@ final class CustomNodes {
             Files.write(file, Arrays.asList(
                     "stun = [",
                     "    # \"stun.example.org:3478\",",
+                    "    # \"easytier+udp://easytier.example.org:11010\",",
                     "]",
                     "",
                     "signal = [",
                     "    # \"mqtts://mqtt.example.org:8883\",",
                     "    # \"nostr+wss://nostr.example.org\",",
+                    "    # \"easytier+tcp://easytier.example.org:11010\",",
                     "]",
                     "",
                     "relay = [",
                     "    # \"relay.example.org\",",
+                    "    # \"easytier+tcp://easytier.example.org:11010\",",
                     "]"
             ), StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
         } catch (FileAlreadyExistsException ignored) {
@@ -99,6 +117,20 @@ final class CustomNodes {
 
     NodeCatalog catalog() {
         return new NodeCatalog(stun, signals);
+    }
+
+    Set<String> easyTier(NodeDirectory.Category kind) {
+        switch (kind) {
+            case SIGNAL: return easyTierSignals;
+            case STUN: return easyTierStun;
+            case RELAY: return easyTierRelays;
+            default: throw new AssertionError(kind);
+        }
+    }
+
+    Collection<String> easyTier(NodeDirectory.Category kind, NodeSnapshot snapshot) {
+        Set<String> configured = easyTier(kind);
+        return snapshot == null || !configured.isEmpty() ? configured : snapshot.easyTier.get(kind);
     }
 
     NodeCatalog includeIn(NodeCatalog catalog) {

@@ -4,7 +4,6 @@ import cn.gtemc.p2ponline.config.ConfigFiles;
 import cn.gtemc.p2ponline.net.NodeChecks.Target;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.*;
@@ -164,11 +163,11 @@ public final class NodeDirectory {
 
     static Status snapshot(Phase phase, List<Target> targets, Map<String, Long> results, int finished,
                            int total, int successful, long fastest) {
-        return snapshot(phase, targets, results, finished, total, successful, fastest, false, total == 0 && results.isEmpty());
+        return snapshot(phase, targets, results, finished, total, successful, fastest, false);
     }
 
     static Status snapshot(Phase phase, List<Target> targets, Map<String, Long> results, int finished,
-                           int total, int successful, long fastest, boolean background, boolean defaults) {
+                           int total, int successful, long fastest, boolean background) {
         List<Entry> rows = new ArrayList<>(targets.size());
         int cached = 0;
         for (Target node : targets) {
@@ -182,7 +181,7 @@ public final class NodeDirectory {
                     fastest = time;
                 }
             }
-            rows.add(new Entry(node.protocol, node.endpoint, time, defaults && time == 0 && FirstRunNodes.BUNDLED.preferred(node.key)));
+            rows.add(new Entry(node.protocol, node.endpoint, time));
         }
         // Keep rows under the pointer stable during automatic checks
         if (!background) {
@@ -192,7 +191,10 @@ public final class NodeDirectory {
     }
 
     private static Map<String, Long> cached(List<Target> targets) {
-        return Data.TIMES.snapshot(keys(targets));
+        List<String> keys = keys(targets);
+        Map<String, Long> measured = Data.PENDING.snapshot(keys);
+        measured.putAll(Data.TIMES.snapshot(keys));
+        return measured;
     }
 
     private static List<String> keys(List<Target> targets) {
@@ -208,20 +210,17 @@ public final class NodeDirectory {
         switch (kind) {
             case SIGNAL:
                 for (SignalEndpoint endpoint : signalCandidates()) {
-                    nodes.add(new Target(endpoint.key, endpoint.protocol, endpoint.endpoint, () -> {
-                        endpoint.probe();
-                        return true;
-                    }));
+                    nodes.add(signalTarget(endpoint));
                 }
                 break;
             case STUN:
                 for (String endpoint : stunCandidates()) {
-                    nodes.add(new Target("stun://" + endpoint, "STUN", endpoint, () -> Stun.test(endpoint)));
+                    nodes.add(stunTarget(endpoint));
                 }
                 break;
             case RELAY:
                 for (String host : relayCandidates()) {
-                    nodes.add(new Target(relayKey(host), RelayCatalog.protocol(host), host, () -> RelayCatalog.probe(host)));
+                    nodes.add(relayTarget(host));
                 }
                 break;
             default:
@@ -230,27 +229,47 @@ public final class NodeDirectory {
         return nodes;
     }
 
+    private static Target signalTarget(SignalEndpoint endpoint) {
+        return new Target(endpoint.key, endpoint.protocol, endpoint.endpoint, () -> {
+            endpoint.probe();
+            return true;
+        });
+    }
+
+    private static Target stunTarget(String endpoint) {
+        boolean et = endpoint.startsWith(Stun.EASYTIER);
+        return new Target(Stun.key(endpoint), et ? "EasyTier" : "STUN",
+                et ? endpoint.substring(Stun.EASYTIER.length()) : endpoint, () -> Stun.test(endpoint));
+    }
+
+    private static Target relayTarget(String host) {
+        return new Target(relayKey(host), RelayCatalog.protocol(host),
+                RelayCatalog.easyTier(host) ? host.substring(6) : host, () -> RelayCatalog.probe(host));
+    }
+
     static List<String> stunCandidates() {
         String manual = System.getProperty("p2ponline.stun");
         Map<String, String> keys = new LinkedHashMap<>();
-        if (manual == null || Data.CUSTOM_ONLY) {
-            if (!Data.CUSTOM_ONLY) {
-                for (String endpoint : Arrays.asList("stun.cloudflare.com:3478", "stunserver2025.stunprotocol.org:3478",
-                        "stun.nextcloud.com:3478")) {
-                    keys.put("stun://" + endpoint, endpoint);
-                }
-            }
+        if (Data.CUSTOM_ONLY || manual == null) {
             for (String endpoint : Data.list.stun) {
-                keys.put("stun://" + endpoint, endpoint);
+                keys.put(Stun.key(endpoint), endpoint);
             }
         } else {
             for (String node : manual.split(",")) {
                 if (!node.trim().isEmpty()) {
-                    keys.put("stun://" + node.trim(), node.trim());
+                    keys.put(Stun.key(node.trim()), node.trim());
                 }
             }
         }
-        return ranked(keys, Data.TIMES, Category.STUN);
+        return ranked(keys, Data.TIMES);
+    }
+
+    static NodeCatalog withEasyTier(NodeCatalog base, CustomNodes custom, NodeSnapshot snapshot) {
+        List<SignalEndpoint> signals = new ArrayList<>();
+        for (String address : custom.easyTier(Category.SIGNAL, snapshot)) {
+            signals.add(SignalEndpoint.easyTier(address));
+        }
+        return base.withAdditional(custom.easyTier(Category.STUN, snapshot), signals);
     }
 
     static List<SignalEndpoint> signalCandidates() {
@@ -259,28 +278,12 @@ public final class NodeDirectory {
 
     static List<SignalEndpoint> signals(NodeCatalog catalog, boolean allowPlaintext, NodeTimings times) {
         Map<String, SignalEndpoint> endpoints = new LinkedHashMap<>();
-        for (String host : Arrays.asList("broker-cn.emqx.io", "broker.emqx.io", "broker.hivemq.com")) {
-            String url = "mqtts://" + host + ":8883";
-            for (SignalEndpoint e : catalog.signals) {
-                if (url.equals(e.url)) {
-                    endpoints.put(e.key, e);
-                }
-            }
-        }
-        for (String url : Arrays.asList("wss://relay.nostr.net", "wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net",
-                "wss://tracker.webtorrent.dev", "wss://tracker.openwebtorrent.com")) {
-            for (SignalEndpoint e : catalog.signals) {
-                if (url.equals(e.url)) {
-                    endpoints.put(e.key, e);
-                }
-            }
-        }
         for (SignalEndpoint e : catalog.signals) {
             if (!e.plaintext || allowPlaintext) {
                 endpoints.put(e.key, e);
             }
         }
-        return ranked(endpoints, times, Category.SIGNAL);
+        return ranked(endpoints, times);
     }
 
     static String relayKey(String host) {
@@ -288,31 +291,28 @@ public final class NodeDirectory {
     }
 
     static List<String> relayCandidates() {
+        return relays(Data.publicNodes, Data.CUSTOM, Data.TIMES);
+    }
+
+    static List<String> relays(NodeSnapshot snapshot, CustomNodes custom, NodeTimings times) {
         Map<String, String> keys = new LinkedHashMap<>();
-        for (String host : Data.relays) {
-            keys.put(relayKey(host), host);
-        }
-        if (Data.CUSTOM_ONLY || IrohRelay.SERVERS == IrohRelay.DEFAULT_SERVERS) {
-            for (String host : Data.CUSTOM.relays) {
-                keys.put(relayKey(host), host);
+        if (snapshot != null && IrohRelay.SERVERS != IrohRelay.DEFAULT_SERVERS) {
+            for (String host : IrohRelay.SERVERS) keys.put(relayKey(host), host);
+        } else {
+            if (snapshot != null) {
+                for (String host : snapshot.relays) keys.put(relayKey(host), host);
             }
+            for (String host : custom.easyTier(Category.RELAY, snapshot)) keys.put(relayKey(host), host);
+            for (String host : custom.relays) keys.put(relayKey(host), host);
         }
-        return ranked(keys, Data.TIMES, Category.RELAY);
+        return ranked(keys, times);
     }
 
-    private static boolean customList(Category kind) {
-        return Data.CUSTOM_ONLY || kind == Category.STUN && System.getProperty("p2ponline.stun") != null
-                || kind == Category.RELAY && IrohRelay.SERVERS != IrohRelay.DEFAULT_SERVERS;
-    }
-
-    private static <T> List<T> ranked(Map<String, T> keyed, NodeTimings times, Category kind) {
+    private static <T> List<T> ranked(Map<String, T> keyed, NodeTimings times) {
         List<String> keys = new ArrayList<>(keyed.keySet());
-        boolean checking = GROUPS.get(kind).background != null;
-        if ((checking || !times.preferLocal(keys)) && !customList(kind)) {
-            FirstRunNodes.BUNDLED.order(keys);
-        }
+        times.restoreOrder(keys);
         List<T> ordered = new ArrayList<>(keyed.size());
-        for (String key : checking ? keys : times.ranked(keys)) {
+        for (String key : times.ranked(keys, times == Data.TIMES ? Data.PENDING : null)) {
             ordered.add(keyed.get(key));
         }
         return ordered;
@@ -359,7 +359,7 @@ public final class NodeDirectory {
     }
 
     public enum Phase {
-        LOADING, IDLE, UPDATING, UPDATED, UPDATE_FAILED, PARTIAL_UPDATE, RESETTING, RESET,
+        LOADING, IDLE, UPDATING, UPDATED, UPDATE_FAILED, RESETTING, RESET,
         RESET_FAILED, TESTING, DONE, CACHE_FAILED, CANCELLED
     }
 
@@ -367,19 +367,16 @@ public final class NodeDirectory {
         public final String protocol;
         public final String endpoint;
         public final long millis; // 0 if untested, -1 on failure
-        public final boolean recommended; // Bundled preference until the first local measurement
 
-        Entry(String protocol, String endpoint, long millis, boolean recommended) {
+        Entry(String protocol, String endpoint, long millis) {
             this.protocol = protocol;
             this.endpoint = endpoint;
             this.millis = millis;
-            this.recommended = recommended;
         }
 
         private int sortGroup() {
             if (millis > 0) return 0;
-            if (recommended) return 1;
-            return millis < 0 ? 2 : 3;
+            return millis < 0 ? 1 : 2;
         }
     }
 
@@ -390,7 +387,6 @@ public final class NodeDirectory {
         public final int finished;
         public final int total;
         public final int successful;
-        public final int recommended;
         public final boolean background;
         public final long fastest;
         public final List<Entry> entries;
@@ -406,13 +402,6 @@ public final class NodeDirectory {
             this.successful = successful;
             this.fastest = fastest;
             this.background = background;
-            int count = 0;
-            for (Entry entry : entries) {
-                if (entry.recommended) {
-                    count++;
-                }
-            }
-            this.recommended = count;
         }
 
         public boolean busy() {
@@ -428,11 +417,12 @@ public final class NodeDirectory {
         static final NodeTimings PENDING = NodeTimings.pending(PATH);
         static final CustomNodes CUSTOM = new CustomNodes(PATH);
         static final boolean BACKGROUND_TESTS = !"false".equalsIgnoreCase(System.getProperty("p2ponline.backgroundTests"));
-        static volatile NodeCatalog list = loadLists();
-        static volatile List<String> relays = loadRelays();
+        static volatile NodeSnapshot publicNodes;
+        static volatile NodeCatalog list;
 
         static {
-            plaintext = "true".equals(NodeUpdates.read(PATH, NodeUpdates.PLAIN_FILE, 16).trim());
+            reloadLists();
+            plaintext = NodeSnapshot.plaintext(PATH);
         }
 
         private static boolean customOnly() {
@@ -446,17 +436,12 @@ public final class NodeDirectory {
             }
         }
 
-        private static List<String> loadRelays() {
-            return CUSTOM_ONLY ? Collections.emptyList() : RelayCatalog.load(PATH);
-        }
-
-        private static NodeCatalog loadLists() {
-            if (CUSTOM_ONLY) return CUSTOM.catalog();
-            return CUSTOM.includeIn(FirstRunNodes.BUNDLED.includeIn(NodeUpdates.load(PATH)));
-        }
-
         static synchronized void reloadLists() {
-            list = loadLists();
+            NodeSnapshot snapshot = CUSTOM_ONLY ? null : NodeSnapshot.load(PATH);
+            NodeCatalog base = CUSTOM_ONLY ? CUSTOM.catalog() :
+                    CUSTOM.includeIn(new NodeCatalog(snapshot.stun, snapshot.signals));
+            publicNodes = snapshot;
+            list = withEasyTier(base, CUSTOM, snapshot);
         }
     }
 
@@ -477,14 +462,15 @@ public final class NodeDirectory {
 
         BackgroundChecks beginBackground() {
             int version = revision;
-            if (manual || background != null || Data.TIMES.completed(kind)) {
+            if (manual || background != null) {
                 return null;
             }
             List<Target> nodes = targets(kind);
+            boolean completed = Data.TIMES.completed(kind);
             if (nodes.isEmpty()) return null;
-            BackgroundChecks batch = new BackgroundChecks(nodes, Data.TIMES, Data.PENDING, customList(kind));
+            BackgroundChecks batch = new BackgroundChecks(nodes, Data.TIMES, Data.PENDING);
             if (!batch.needed()) {
-                // A complete pre-v2 cache needs no new probes
+                if (completed) return null;
                 synchronized (Data.PENDING) {
                     if (!manual && revision == version) {
                         Data.TIMES.markCompleted(kind);
@@ -581,14 +567,7 @@ public final class NodeDirectory {
                     previous.add(target.key);
                 }
                 try {
-                    if (kind == Category.RELAY) {
-                        Data.relays = RelayCatalog.refresh(Data.PATH);
-                    } else {
-                        if (!NodeUpdates.refresh(Data.PATH, kind)) {
-                            outcome = Phase.PARTIAL_UPDATE;
-                        }
-                        Data.reloadLists();
-                    }
+                    NodeSnapshot.refresh(Data.PATH, kind, NodeUpdates::open);
                     beforeUpdate = previous;
                 } catch (IOException | RuntimeException failure) {
                     if (!Thread.currentThread().isInterrupted()) {
@@ -602,7 +581,9 @@ public final class NodeDirectory {
                         outcome = Phase.CANCELLED;
                     }
                 }
+                Data.reloadLists();
                 showCache(outcome);
+                if (outcome != Phase.CANCELLED) resumeChecks();
             });
         }
 
@@ -620,15 +601,10 @@ public final class NodeDirectory {
                             keys.add(target.key);
                         }
                     }
-                    NodeUpdates.reset(Data.PATH, kind);
-                    if (kind == Category.RELAY) {
-                        Data.relays = Data.loadRelays();
-                    } else {
-                        if (kind == Category.SIGNAL) {
-                            plaintext = false;
-                        }
-                        Data.reloadLists();
-                    }
+                    NodeSnapshot.reset(Data.PATH, kind);
+                    if (kind == Category.SIGNAL) plaintext = false;
+                    Data.reloadLists();
+                    for (Target target : targets(kind)) keys.add(target.key);
                     beforeUpdate = Collections.emptySet();
                     synchronized (Data.PENDING) {
                         Data.TIMES.reset(kind, keys);
@@ -637,6 +613,7 @@ public final class NodeDirectory {
                     saveTimings();
                     Data.PENDING.save();
                     showCache(Phase.RESET);
+                    resumeChecks();
                 } catch (IOException | RuntimeException failure) {
                     LOGGER.log(Level.WARNING, "Could not reset " + kind + " nodes", failure);
                     showCache(Phase.RESET_FAILED);
@@ -657,11 +634,11 @@ public final class NodeDirectory {
             plaintext = value;
             start(false, () -> {
                 try {
-                    NodeUpdates.save(Data.PATH, NodeUpdates.PLAIN_FILE, Boolean.toString(value).getBytes(StandardCharsets.US_ASCII));
+                    NodeSnapshot.plaintext(Data.PATH, value);
                     showCache(Phase.IDLE);
                     resumeChecks();
                 } catch (IOException | SecurityException failure) {
-                    LOGGER.log(Level.WARNING, "Could not save " + NodeUpdates.PLAIN_FILE, failure);
+                    LOGGER.log(Level.WARNING, "Could not save " + NodeSnapshot.FILE, failure);
                     showCache(Phase.CACHE_FAILED);
                 }
             });
@@ -695,8 +672,7 @@ public final class NodeDirectory {
                 phase = Phase.CACHE_FAILED;
             }
             List<Target> targets = targets(kind);
-            boolean defaults = !Data.TIMES.hasLocal(keys(targets));
-            return snapshot(phase, targets, cached(targets), 0, 0, 0, 0, false, defaults && !customList(kind));
+            return snapshot(phase, targets, cached(targets), 0, 0, 0, 0);
         }
 
         void run(boolean quick) {

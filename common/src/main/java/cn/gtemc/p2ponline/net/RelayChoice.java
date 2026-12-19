@@ -20,9 +20,7 @@ final class RelayChoice {
         if (!regions[region].response(token, now)) return current;
         int previous = latency(current, now);
         if (previous < 0) return region;
-        // Require a clear improvement so late replies cannot move traffic back to a slower region
-        int threshold = Math.max(10, previous / 6);
-        return latency(region, now) + threshold < previous ? region : current;
+        return latency(region, now) < previous ? region : current;
     }
 
     int latency(int region, long now) {

@@ -1,0 +1,63 @@
+name: Update nodes
+
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: '17 3 * * 1'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-nodes
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Prepare nodes branch
+        shell: bash
+        run: |
+          ref=refs/remotes/origin/nodes
+          if git show-ref --verify --quiet "$ref"; then
+            git worktree add --detach "$RUNNER_TEMP/nodes" "$ref"
+            previous="$RUNNER_TEMP/nodes/nodes.json"
+            if [[ -e "$previous" || -L "$previous" ]]; then
+              [[ -f "$previous" && ! -L "$previous" ]]
+              mkdir -p common/build/nodes
+              cp "$previous" common/build/nodes/previous.json
+            fi
+          else
+            git worktree add --orphan -b nodes "$RUNNER_TEMP/nodes"
+          fi
+      - name: Generate nodes.json
+        run: bash gradlew :common:generateNodes --no-daemon
+      - name: Publish nodes.json
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file=common/build/nodes/nodes.json
+          [[ -f "$file" && -s "$file" && ! -L "$file" ]]
+          install -m 644 "$file" "$RUNNER_TEMP/nodes/nodes.json"
+          cd "$RUNNER_TEMP/nodes"
+          git add -- nodes.json
+          if git diff --cached --quiet; then
+            echo "nodes.json is unchanged"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Update nodes.json'
+          git -c credential.helper='!gh auth git-credential' push origin HEAD:refs/heads/nodes

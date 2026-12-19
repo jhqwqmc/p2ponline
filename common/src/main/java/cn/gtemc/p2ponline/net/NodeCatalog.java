@@ -83,48 +83,28 @@ final class NodeCatalog {
         return pattern.matcher(json).region(header.end(), end);
     }
 
-    private static void addSignal(Set<SignalEndpoint> entries, String type, String url) {
+    static void addSignal(Set<SignalEndpoint> entries, String type, String url) {
         SignalEndpoint signal = SignalEndpoint.parse(type, url);
         if (signal != null) {
             entries.add(signal);
         }
     }
 
-    static Set<SignalEndpoint> parseSockets(String type, String text) {
-        Set<SignalEndpoint> entries = new LinkedHashSet<>();
-        if (text == null || text.length() > 256 * 1024 || text.indexOf('\0') >= 0) {
-            return entries;
-        }
-        int limit = type.equals("nostr") ? 4096 : 128;
-        for (String line : text.split("\\r\\n?|\\n")) {
-            addSignal(entries, type, line.trim());
-            if (entries.size() == limit) break;
-        }
-        return entries;
-    }
-
     static boolean validStun(String text) {
-        return !parseStun(text).isEmpty();
-    }
-
-    private static Set<String> parseStun(String text) {
-        Set<String> entries = new LinkedHashSet<>();
-        if (text != null && text.length() <= 64 * 1024 && text.indexOf('\0') < 0) {
-            for (String line : text.split("\\r\\n?|\\n")) {
-                addStun(entries, line.trim());
-            }
-        }
-        return entries;
+        return text != null && validHostPort(text.toLowerCase(Locale.ROOT));
     }
 
     static void addStun(Set<String> entries, String endpoint) {
+        String address = endpoint.toLowerCase(Locale.ROOT);
+        if (validHostPort(address)) entries.add(address);
+    }
+
+    static boolean validHostPort(String endpoint) {
         int colon = endpoint.indexOf(':');
-        if (colon < 1 || endpoint.length() > 259) return;
-        String host = endpoint.substring(0, colon).toLowerCase(Locale.ROOT);
+        if (colon < 1 || endpoint.length() > 259) return false;
+        String host = endpoint.substring(0, colon);
         String port = endpoint.substring(colon + 1);
-        if (validPort(port) && (domain(host) || publicIpv4(host))) {
-            entries.add(host + ":" + port);
-        }
+        return validPort(port) && (domain(host) || publicIpv4(host));
     }
 
     static boolean validPort(String port) {
@@ -170,20 +150,6 @@ final class NodeCatalog {
         nextStun.addAll(additionalStun);
         Set<SignalEndpoint> next = new LinkedHashSet<>(signals);
         next.addAll(additionalSignals);
-        if (nextStun.size() == stun.size() && next.size() == signals.size()) return this;
-        return new NodeCatalog(nextStun, next);
-    }
-
-    NodeCatalog withUpdates(String stunText, String mqttMarkdown, String nostrText, String trackerText) {
-        Set<String> nextStun = new LinkedHashSet<>(stun);
-        nextStun.addAll(parseStun(stunText));
-        Set<SignalEndpoint> next = new LinkedHashSet<>(signals);
-        for (String url : BrokerListing.parse(mqttMarkdown)) {
-            String scheme = url.substring(0, url.indexOf(':'));
-            addSignal(next, scheme.startsWith("ws") ? "mqtt-" + scheme : scheme, url);
-        }
-        next.addAll(parseSockets("nostr", nostrText));
-        next.addAll(parseSockets("webtorrent", trackerText));
         if (nextStun.size() == stun.size() && next.size() == signals.size()) return this;
         return new NodeCatalog(nextStun, next);
     }

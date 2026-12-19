@@ -18,7 +18,6 @@ public final class RoomPanel {
     private static final int GREEN = 0xff67e8bd;
     private static final int GOLD = 0xffffcc7c;
     private static final int ERROR = 0xffff9297;
-    private static final int SKY = 0xff88caff;
     private static final int VISIBLE_GUESTS = 4;
     private final Session session;
     private final Bridge bridge;
@@ -71,8 +70,6 @@ public final class RoomPanel {
                 return "nodes.updated";
             case UPDATE_FAILED:
                 return "nodes.offline";
-            case PARTIAL_UPDATE:
-                return "nodes.partial";
             case RESETTING:
                 return "nodes.resetting";
             case RESET:
@@ -466,20 +463,16 @@ public final class RoomPanel {
         boolean loading = status.phase == Phase.LOADING;
         boolean testing = status.phase == Phase.TESTING || status.background;
         boolean cancelled = status.phase == Phase.CANCELLED;
-        ui.preferred = status.cached == 0 && status.recommended > 0;
         boolean measured = status.total > 0 ? status.finished > 0 : status.cached > 0;
         String label = cancelled ? "nodes.cancelled" : testing ? "nodes.testing" :
                                                        status.total > 0 ? "nodes.tested" : "nodes.cached";
         String progress = status.total > 0 ? status.finished + "/" + status.total :
                 loading || testing || cancelled ? "—" : Integer.toString(status.cached);
         ui.metric(0, t("nodes.candidates"), loading ? "—" : Integer.toString(status.candidates), WHITE);
-        if (ui.preferred) {
-            ui.metric(1, t("nodes.recommended"), Integer.toString(status.recommended), SKY);
-        }
-        ui.metric(2, t(label), progress, testing || cancelled ? GOLD : WHITE);
-        ui.metric(3, t("nodes.available"), measured ? Integer.toString(status.successful) : "—",
+        ui.metric(1, t(label), progress, testing || cancelled ? GOLD : WHITE);
+        ui.metric(2, t("nodes.available"), measured ? Integer.toString(status.successful) : "—",
                 !measured ? GRAY : status.successful > 0 ? GREEN : ERROR);
-        ui.metric(4, t("nodes.fastest"), status.fastest > 0 ? status.fastest + " ms" : "—",
+        ui.metric(3, t("nodes.fastest"), status.fastest > 0 ? status.fastest + " ms" : "—",
                 status.fastest > 0 ? GREEN : GRAY);
     }
 
@@ -530,9 +523,6 @@ public final class RoomPanel {
             } else if (entry.millis < 0) {
                 result = t("nodes.unreachable");
                 color = ERROR;
-            } else if (ui.preferred && entry.recommended) {
-                result = t("nodes.recommended");
-                color = SKY;
             } else {
                 result = t("nodes.untested");
                 color = GRAY;
@@ -1234,9 +1224,7 @@ public final class RoomPanel {
 
     // Positions are relative to the centre of the screen in GUI pixels
     private static final class Layout {
-        private static final int[] METRIC_X = {-139, -96, -37, 22, 77, 142};
         final List<Control> controls = new ArrayList<>();
-        boolean preferred;
 
         Control label(String id, String text, int x, int y, int w, int h, Style style, int color) {
             Control item = new Control(id, text, x, y, w, h, style, color, false);
@@ -1255,9 +1243,7 @@ public final class RoomPanel {
         }
 
         void metric(int column, String name, String value, int color) {
-            int x = preferred ? METRIC_X[column] : -139 + 71 * Math.max(0, column - 1);
-            int width = preferred ? METRIC_X[column + 1] - x - 3 : 65;
-            label("metric" + column, name, x, -45, width, 25, Style.VALUE, color).value = value;
+            label("metric" + column, name, -139 + 71 * column, -45, 65, 25, Style.VALUE, color).value = value;
         }
 
         void scroll(String name, int top, int rowHeight, int rows, int count, int first) {

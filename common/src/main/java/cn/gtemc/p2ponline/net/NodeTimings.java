@@ -22,23 +22,17 @@ final class NodeTimings {
     static final int LIMIT = 8192;
     private static final long SUCCESS_TTL = TimeUnit.DAYS.toMillis(7);
     private static final long FAILURE_TTL = TimeUnit.MINUTES.toMillis(10);
-    // PNT version, up to LIMIT records of SHA-256, timestamp and latency or -1, then CRC-32
-    // Older readers skip the expired marker (0, -2)
-    private static final long CHECKED = -2;
-    private static final int FORMAT = 0x504E5401;
-    private static final int WITH_COMPLETION = 0x504E5402;
-    private static final int RECORD_BYTES = 32 + Long.BYTES * 2;
-    private static final int FRAME_BYTES = Integer.BYTES * 2;
-    // Only SHA-256 endpoint IDs survive latency expiry in the saved order
-    private static final String ORDER_FILE = "node-order.txt";
+    private static final int LIVE_FORMAT = 0x504E5403;
+    private static final int PENDING_FORMAT = 0x504E5003;
+    private static final int ID_BYTES = 32;
+    private static final int FRAME_BYTES = Integer.BYTES * 6;
     private final Map<ByteBuffer, Sample> samples = new LinkedHashMap<>();
     private final Set<ByteBuffer> checked = new LinkedHashSet<>();
-    private final Map<ByteBuffer, Integer> order = new LinkedHashMap<>();
+    private Map<ByteBuffer, Integer> order = new LinkedHashMap<>();
     private final Path directory;
     private final boolean pending;
     private final Clock clock;
     private volatile boolean writeFailed;
-    // The v2 flags are covered by CRC and prevent directory updates from restarting completed scans
     private int completed;
 
     NodeTimings(Path directory) {
@@ -53,15 +47,13 @@ final class NodeTimings {
         this.directory = directory;
         this.clock = clock;
         this.pending = pending;
-        if (!pending) {
-            loadOrder();
-        }
         try {
             load();
         } catch (IOException | SecurityException unavailable) {
             // Measurements can still be ranked in memory
             samples.clear();
             checked.clear();
+            order.clear();
             completed = 0;
         }
     }
@@ -97,7 +89,9 @@ final class NodeTimings {
                     || "webtorrent+wss".equals(scheme) || "peerjs+wss".equals(scheme)
                     || "ntfy+https".equals(scheme)) {
                 if (!uri.getRawPath().startsWith("/")) return null;
-            } else if (!("stun".equals(scheme) || "mqtts".equals(scheme) || "mqtt".equals(scheme)) || !uri.getRawPath().isEmpty()) {
+            } else if (!("stun".equals(scheme) || "mqtts".equals(scheme) || "mqtt".equals(scheme)
+                    || "easytier+tcp".equals(scheme) || "easytier+udp".equals(scheme)
+                    || "easytier+rpc".equals(scheme)) || !uri.getRawPath().isEmpty()) {
                 return null;
             }
             // Keep numeric hosts and WSS paths out of the file
@@ -185,30 +179,27 @@ final class NodeTimings {
         }
     }
 
-    synchronized List<String> ranked(List<String> keys) {
-        expire(clock.millis());
-        if (samples.isEmpty() || keys.size() < 2) {
-            return new ArrayList<>(keys);
-        }
-        List<String> successes = new ArrayList<>();
+    List<String> ranked(List<String> keys) {
+        return ranked(keys, null);
+    }
+
+    List<String> ranked(List<String> keys, NodeTimings progress) {
+        Map<String, Long> latency = progress == null ? new HashMap<>() : progress.snapshot(keys);
+        latency.putAll(snapshot(keys));
+        if (latency.isEmpty()) return new ArrayList<>(keys);
+        List<String> result = new ArrayList<>(keys.size());
         List<String> unknown = new ArrayList<>();
-        List<String> failures = new ArrayList<>();
-        Map<String, Long> latency = new HashMap<>();
+        List<String> failed = new ArrayList<>();
         for (String key : keys) {
-            Sample sample = samples.get(endpointId(key));
-            if (sample == null) {
-                unknown.add(key);
-            } else if (sample.elapsed < 0) {
-                failures.add(key);
-            } else {
-                successes.add(key);
-                latency.put(key, sample.elapsed);
-            }
+            Long ms = latency.get(key);
+            if (ms == null) unknown.add(key);
+            else if (ms < 0) failed.add(key);
+            else result.add(key);
         }
-        successes.sort(Comparator.comparingLong(latency::get));
-        successes.addAll(unknown);
-        successes.addAll(failures);
-        return successes;
+        result.sort(Comparator.comparingLong(latency::get));
+        result.addAll(unknown);
+        result.addAll(failed);
+        return result;
     }
 
     // A missing sample differs from a failed probe in every directory view
@@ -233,51 +224,19 @@ final class NodeTimings {
         }
     }
 
-    synchronized boolean hasLocal(List<String> keys) {
-        expire(clock.millis());
-        if (samples.isEmpty() && order.isEmpty()) return false;
+    synchronized void restoreOrder(List<String> keys) {
+        if (order.isEmpty() || keys.size() < 2) return;
+        Map<String, Integer> position = new HashMap<>();
         for (String key : keys) {
-            ByteBuffer id = endpointId(key);
-            Sample sample = samples.get(id);
-            if (order.containsKey(id) || sample != null && sample.elapsed >= 0) {
-                return true;
+            Integer rank = order.get(endpointId(key));
+            if (rank != null) {
+                position.put(key, rank);
             }
         }
-        return false;
+        keys.sort(Comparator.comparingInt(key -> position.getOrDefault(key, Integer.MAX_VALUE)));
     }
 
-    synchronized boolean preferLocal(List<String> keys) {
-        if (!hasLocal(keys)) return false;
-        if (!order.isEmpty()) {
-            Map<String, Integer> position = new HashMap<>();
-            for (String key : keys) {
-                Integer rank = order.get(endpointId(key));
-                if (rank != null) {
-                    position.put(key, rank);
-                }
-            }
-            keys.sort(Comparator.comparingInt(key -> position.getOrDefault(key, Integer.MAX_VALUE)));
-        }
-        return true;
-    }
-
-    private void loadOrder() {
-        String text = NodeUpdates.read(directory, ORDER_FILE, LIMIT * 44);
-        if (text.isEmpty() || !text.endsWith("\n")) return;
-        try {
-            for (String line : text.split("\n")) {
-                byte[] bytes = Base64.getUrlDecoder().decode(line);
-                if (line.length() != 43 || bytes.length != 32) {
-                    throw new IllegalArgumentException();
-                }
-                order.putIfAbsent(ByteBuffer.wrap(bytes), order.size());
-            }
-        } catch (IllegalArgumentException invalid) {
-            order.clear();
-        }
-    }
-
-    private void saveOrder() throws IOException {
+    private Map<ByteBuffer, Integer> nextOrder() {
         List<ByteBuffer> successes = new ArrayList<>();
         samples.forEach((id, sample) -> {
             if (sample.elapsed >= 0) {
@@ -293,16 +252,7 @@ final class NodeTimings {
             if (next.size() == LIMIT) break;
             next.putIfAbsent(id, next.size());
         }
-        order.clear();
-        order.putAll(next);
-        StringBuilder data = new StringBuilder(order.size() * 44);
-        Base64.Encoder encode = Base64.getUrlEncoder().withoutPadding();
-        for (ByteBuffer id : order.keySet()) {
-            data.append(encode.encodeToString(id.array())).append('\n');
-        }
-        if (data.length() > 0 || Files.exists(directory.resolve(ORDER_FILE), LinkOption.NOFOLLOW_LINKS)) {
-            NodeUpdates.save(directory, ORDER_FILE, data.toString().getBytes(StandardCharsets.US_ASCII));
-        }
+        return next;
     }
 
     private void expire(long now) {
@@ -321,39 +271,54 @@ final class NodeTimings {
         return pending ? "node-pending.bin" : "node-timings.bin";
     }
 
+    private static int size(int records, int expired, int ranks) {
+        return FRAME_BYTES + records * (ID_BYTES + 2 * Long.BYTES) + (expired + ranks) * ID_BYTES;
+    }
+
+    private static ByteBuffer readId(ByteBuffer data) {
+        byte[] id = new byte[ID_BYTES];
+        data.get(id);
+        return ByteBuffer.wrap(id);
+    }
+
     private void load() throws IOException {
         NodeUpdates.checkDirectory(directory);
         Path file = directory.resolve(fileName());
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return;
-        long size = Files.size(file);
-        if (size < FRAME_BYTES || size > FRAME_BYTES + Integer.BYTES + LIMIT * RECORD_BYTES) return;
-        byte[] bytes = new byte[(int) size];
+        long length = Files.size(file);
+        if (length < FRAME_BYTES || length > size(LIMIT, 0, pending ? 0 : LIMIT)) return;
+        byte[] bytes = new byte[(int) length];
         try (DataInputStream in = new DataInputStream(Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS))) {
             in.readFully(bytes);
             if (in.read() != -1) return;
         }
         ByteBuffer data = ByteBuffer.wrap(bytes);
-        int format = data.getInt();
+        if (data.getInt() != (pending ? PENDING_FORMAT : LIVE_FORMAT)) return;
         if (data.getInt(bytes.length - Integer.BYTES) != checksum(bytes)) return;
-        if (format == WITH_COMPLETION && !pending) {
-            if ((size - FRAME_BYTES - Integer.BYTES) % RECORD_BYTES != 0) return;
-            int flags = data.getInt();
-            if ((flags & ~7) != 0) return;
-            completed = flags;
-        } else if (format != FORMAT || (size - FRAME_BYTES) % RECORD_BYTES != 0) {
-            return;
-        }
-        while (data.remaining() >= RECORD_BYTES) {
-            byte[] id = new byte[32];
-            data.get(id);
+        int flags = data.getInt();
+        int records = data.getInt();
+        int expired = data.getInt();
+        int ranks = data.getInt();
+        if (pending ? flags != 0 || ranks != 0 : (flags & ~7) != 0) return;
+        if (records < 0 || records > LIMIT || expired < 0 || expired > LIMIT - records
+                || ranks < 0 || ranks > LIMIT || length != size(records, expired, ranks)) return;
+        for (int i = 0; i < records; i++) {
+            ByteBuffer id = readId(data);
             long time = data.getLong();
             long elapsed = data.getLong();
-            if (elapsed >= -1) {
-                samples.put(ByteBuffer.wrap(id), new Sample(time, elapsed));
-            } else if (time == 0 && elapsed == CHECKED) {
-                checked.add(ByteBuffer.wrap(id));
+            if (time <= 0 || elapsed < -1 || samples.containsKey(id)) {
+                throw new IOException("Invalid node timing");
             }
+            samples.put(id, new Sample(time, elapsed));
         }
+        for (int i = 0; i < expired; i++) {
+            ByteBuffer id = readId(data);
+            if (samples.containsKey(id) || !checked.add(id)) throw new IOException("Duplicate node timing");
+        }
+        for (int i = 0; i < ranks; i++) {
+            if (order.put(readId(data), i) != null) throw new IOException("Duplicate node rank");
+        }
+        completed = flags;
         expire(clock.millis());
     }
 
@@ -390,20 +355,16 @@ final class NodeTimings {
             return;
         }
 
-        int frame = completed == 0 ? FRAME_BYTES : FRAME_BYTES + Integer.BYTES;
-        ByteBuffer data = ByteBuffer.allocate(frame + (samples.size() + checked.size()) * RECORD_BYTES);
-        if (completed == 0) {
-            data.putInt(FORMAT);
-        } else {
-            data.putInt(WITH_COMPLETION).putInt(completed);
-        }
-        checked.forEach(id -> data.put(id.duplicate()).putLong(0).putLong(CHECKED));
-        samples.forEach((id, sample) -> data.put(id.duplicate()).putLong(sample.time).putLong(sample.elapsed));
+        Map<ByteBuffer, Integer> ranks = pending ? order : nextOrder();
+        ByteBuffer data = ByteBuffer.allocate(size(samples.size(), checked.size(), ranks.size()));
+        data.putInt(pending ? PENDING_FORMAT : LIVE_FORMAT).putInt(completed);
+        data.putInt(samples.size()).putInt(checked.size()).putInt(ranks.size());
+        samples.forEach((id, sample) -> data.put(id.array()).putLong(sample.time).putLong(sample.elapsed));
+        checked.forEach(id -> data.put(id.array()));
+        ranks.keySet().forEach(id -> data.put(id.array()));
         data.putInt(checksum(data.array()));
         NodeUpdates.save(directory, fileName(), data.array());
-        if (!pending) {
-            saveOrder();
-        }
+        order = ranks;
     }
 
     private static final class Sample {

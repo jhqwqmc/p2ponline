@@ -3,12 +3,18 @@ package cn.gtemc.p2ponline.net;
 import java.io.IOException;
 import java.net.*;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.*;
 import java.util.function.ObjLongConsumer;
 
 final class Stun {
+    static final String EASYTIER = "easytier+udp://";
+    static final List<String> EASYTIER_SERVERS = Collections.unmodifiableList(Arrays.asList(
+            EASYTIER + "183.230.36.171:11010", EASYTIER + "225284.xyz:11010",
+            EASYTIER + EasyTierDirectory.AKKIO, EASYTIER + EasyTierDirectory.DREAMLIFE));
     private static final int MAX_CANDIDATES = 3;
     private static final long SERVER_TIMEOUT = TimeUnit.MILLISECONDS.toNanos(1500);
     private static final int COOKIE = 0x2112a442;
@@ -16,6 +22,10 @@ final class Stun {
     private static final int XOR_MAPPED_ADDRESS = 0x0020;
 
     private Stun() {
+    }
+
+    static String key(String server) {
+        return server.startsWith(EASYTIER) ? server : "stun://" + server;
     }
 
     // Probe on the game socket to reuse the same UDP mapping for peer traffic
@@ -35,7 +45,7 @@ final class Stun {
             // Reserve half of the remaining budget for fallback nodes
             long budget = Math.min(SERVER_TIMEOUT, (deadline - now) / Math.min(2, count - i));
             String server = servers.get(i);
-            Optional<InetSocketAddress> result = tryServer(socket, () -> resolver.resolve(server), now + budget);
+            Optional<InetSocketAddress> result = tryServer(socket, () -> request(server, resolver), now + budget, true);
             record(measured, server, now, result.isPresent());
             if (result.isPresent()) {
                 return result;
@@ -44,9 +54,10 @@ final class Stun {
         return Optional.empty();
     }
 
-    static boolean test(String hostPort) {
+    static boolean test(String server) {
         try (DatagramSocket socket = new DatagramSocket()) {
-            return test(socket, () -> resolve(hostPort));
+            return tryServer(socket, () -> request(server, Stun::resolve),
+                    System.nanoTime() + SERVER_TIMEOUT, false).isPresent();
         } catch (IOException | SecurityException ignored) {
             return false;
         }
@@ -54,12 +65,13 @@ final class Stun {
 
     // Measure one attempt on a separate socket to avoid consuming room traffic
     static boolean test(DatagramSocket socket, Callable<InetSocketAddress> resolver) {
-        return tryServer(socket, resolver, System.nanoTime() + SERVER_TIMEOUT, false).isPresent();
+        return tryServer(socket, () -> request(resolver.call(), false),
+                System.nanoTime() + SERVER_TIMEOUT, false).isPresent();
     }
 
     private static void record(ObjLongConsumer<String> measured, String server, long start, boolean success) {
         long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
-        measured.accept("stun://" + server, success ? Math.max(1, elapsed) : -1);
+        measured.accept(key(server), success ? Math.max(1, elapsed) : -1);
     }
 
     static InetSocketAddress resolve(String server) throws UnknownHostException {
@@ -89,17 +101,27 @@ final class Stun {
 
     static Optional<InetSocketAddress> tryServer(DatagramSocket socket, Callable<InetSocketAddress> resolver,
                                                  long deadline) {
-        return tryServer(socket, resolver, deadline, true);
+        return tryServer(socket, () -> request(resolver.call(), false), deadline, true);
     }
 
-    private static Optional<InetSocketAddress> tryServer(DatagramSocket socket, Callable<InetSocketAddress> resolver,
+    private static DatagramPacket request(String server, Resolver resolver) throws UnknownHostException {
+        boolean easyTier = server.startsWith(EASYTIER);
+        String hostPort = easyTier ? server.substring(EASYTIER.length()) : server;
+        return request(resolver.resolve(hostPort), easyTier);
+    }
+
+    private static DatagramPacket request(InetSocketAddress server, boolean easyTier) {
+        ByteBuffer query = ByteBuffer.allocate(20).putInt(0x00010000).putInt(COOKIE);
+        // EasyTier echoes only the last four random bytes.
+        if (easyTier) query.putLong(0xdeadbeef00000000L);
+        query.put(Invite.random(query.remaining()));
+        return new DatagramPacket(query.array(), query.capacity(), server);
+    }
+
+    private static Optional<InetSocketAddress> tryServer(DatagramSocket socket, Callable<DatagramPacket> request,
                                                          long deadline, boolean retry) {
         // Socket timeouts exclude DNS and initial secure random seeding
-        FutureTask<DatagramPacket> prepare = new FutureTask<>(() -> {
-            InetSocketAddress server = resolver.call();
-            byte[] request = ByteBuffer.allocate(20).putInt(0x00010000).putInt(COOKIE).put(Invite.random(12)).array();
-            return new DatagramPacket(request, request.length, server);
-        });
+        FutureTask<DatagramPacket> prepare = new FutureTask<>(request);
         try {
             Thread worker = new Thread(prepare, "P2P STUN DNS");
             worker.setDaemon(true);

@@ -14,8 +14,9 @@ final class RoomSignals implements AutoCloseable {
     private static final int PEER = 3;
     private static final int TRACKER = 4;
     private static final int NTFY = 5;
-    private static final int[] GUEST_DELAY_MS = {1200, 1800, 3000, 4400, 6500, 8500};
-    private final AtomicReferenceArray<Signal> connections = new AtomicReferenceArray<>(GUEST_DELAY_MS.length);
+    private static final int EASYTIER = 6;
+    private static final int[] GUEST_DELAY_MS = {0, 600, 1200, 1800, 3000, 4400, 6500, 8500};
+    private final AtomicReferenceArray<Signal> connections = new AtomicReferenceArray<>(EASYTIER);
     private final CountDownLatch stopped = new CountDownLatch(1);
     private final String topic;
     private final byte[] local;
@@ -48,6 +49,8 @@ final class RoomSignals implements AutoCloseable {
                 return TRACKER;
             case NTFY:
                 return NTFY;
+            case EASYTIER:
+                return EASYTIER;
             default:
                 throw new AssertionError(endpoint.kind);
         }
@@ -55,9 +58,11 @@ final class RoomSignals implements AutoCloseable {
 
     static List<List<SignalEndpoint>> slots(List<SignalEndpoint> ranked, boolean allowPlaintext) {
         Map<Integer, List<SignalEndpoint>> groups = new LinkedHashMap<>();
+        int sharedNode = EASYTIER;
         for (SignalEndpoint node : ranked) {
             if (!node.plaintext || allowPlaintext) {
-                groups.computeIfAbsent(group(node), key -> new ArrayList<>()).add(node);
+                int slot = node.kind == SignalEndpoint.Kind.EASYTIER ? sharedNode++ : group(node);
+                groups.computeIfAbsent(slot, key -> new ArrayList<>()).add(node);
             }
         }
         List<List<SignalEndpoint>> slots = new ArrayList<>(groups.values());
@@ -69,20 +74,34 @@ final class RoomSignals implements AutoCloseable {
         return slots;
     }
 
-    void start() {
-        List<List<SignalEndpoint>> slots = slots(NodeDirectory.signalCandidates(), NodeDirectory.allowPlaintext());
-        for (int i = 0; i < slots.size(); i++) {
-            int slot = i;
-            List<SignalEndpoint> choices = slots.get(i);
-            Routes.worker("signal-" + slot, () -> maintain(slot, choices));
-        }
+    static long delay(boolean host, int rank) {
+        if (host) return rank * 350L;
+        int last = GUEST_DELAY_MS.length - 1;
+        return rank <= last ? GUEST_DELAY_MS[rank] : GUEST_DELAY_MS[last] + (rank - last) * 1500L;
     }
 
-    private void maintain(int slot, List<SignalEndpoint> choices) {
+    Map<String, Long> start() {
+        List<List<SignalEndpoint>> slots = slots(NodeDirectory.signalCandidates(), NodeDirectory.allowPlaintext());
+        Map<String, Long> shared = new LinkedHashMap<>();
+        int subscription = 0;
+        for (int i = 0; i < slots.size(); i++) {
+            List<SignalEndpoint> choices = slots.get(i);
+            long delay = delay(host, i);
+            if (choices.get(0).kind == SignalEndpoint.Kind.EASYTIER) {
+                shared.put(choices.get(0).url, delay);
+            } else {
+                int slot = subscription++;
+                Routes.worker("signal-" + slot, () -> maintain(slot, choices, delay));
+            }
+        }
+        return shared;
+    }
+
+    private void maintain(int slot, List<SignalEndpoint> choices, long delay) {
         int attempt = 0;
         try {
             // A fast login can cancel slower fallbacks before they start
-            if (stopped.await(host ? slot * 350L : GUEST_DELAY_MS[slot], TimeUnit.MILLISECONDS)) {
+            if (stopped.await(delay, TimeUnit.MILLISECONDS)) {
                 return;
             }
             while (!closed) {

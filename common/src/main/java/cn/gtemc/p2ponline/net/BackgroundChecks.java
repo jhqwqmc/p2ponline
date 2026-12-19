@@ -9,19 +9,16 @@ final class BackgroundChecks {
     private final List<String> keys = new ArrayList<>();
     private final Deque<Target> queue = new ArrayDeque<>();
     private final Map<String, Long> results;
-    private final boolean custom;
     private final boolean needed;
 
-    BackgroundChecks(List<Target> ordered, NodeTimings live, NodeTimings pending, boolean custom) {
+    BackgroundChecks(List<Target> ordered, NodeTimings live, NodeTimings pending) {
         this.targets = ordered;
-        this.custom = custom;
         for (Target target : ordered) {
             keys.add(target.key);
         }
         // Show staged results without changing the routes in use
         results = pending.snapshot(keys);
         results.putAll(live.snapshot(keys));
-        List<Target> preferred = new ArrayList<>();
         List<Target> remainder = new ArrayList<>();
         boolean resume = false;
         for (Target target : ordered) {
@@ -31,13 +28,8 @@ final class BackgroundChecks {
                 resume = true;
                 continue;
             }
-            if (!custom && FirstRunNodes.BUNDLED.preferred(target.key)) {
-                preferred.add(target);
-            } else {
-                remainder.add(target);
-            }
+            remainder.add(target);
         }
-        queue.addAll(NodeChecks.interleave(preferred));
         queue.addAll(NodeChecks.interleave(remainder));
         needed = resume || !queue.isEmpty();
     }
@@ -66,7 +58,7 @@ final class BackgroundChecks {
 
     NodeDirectory.Status status() {
         return NodeDirectory.snapshot(NodeDirectory.Phase.IDLE, targets, results,
-                targets.size() - queue.size(), targets.size(), 0, 0, true, !custom);
+                targets.size() - queue.size(), targets.size(), 0, 0, true);
     }
 
     List<String> completedKeys() {

@@ -257,6 +257,7 @@ fun projectFiles(ref: String): Provider<out FileCollection> {
 }
 
 val bindings = targets.flatMap { listOfNotNull(it.hook, it.screen) }.distinct().associateWith(::projectFiles)
+val bundledNodes = projectFiles(":common/bundledNodes")
 val withEntry = targets.filter { !it.old && it.module != "fabric" }
 val api =
     withEntry.distinctBy { it.variant }.associate { it.variant to projectFiles(":${it.module}/${it.variant}Classpath") }
@@ -314,7 +315,8 @@ val artifacts = targets.associateWith { target ->
         entries[target.variant to target.release]?.let { entry ->
             from(entry.flatMap { it.destinationDirectory })
         }
-        from("common/src/main/resources")
+        from("common/src/main/resources") { exclude("p2ponline/nodes/**") }
+        from(bundledNodes) { into("p2ponline/nodes") }
         from("client/src/main/resources") {
             // Some GuiModList versions only accept a filename at the root of the JAR
             filesMatching("assets/p2ponline/icon.png") {
@@ -442,7 +444,7 @@ abstract class VerifyMods : DefaultTask() {
         }
         for (path in listOf(
             "lang/en_us.properties", "lang/zh_cn.properties", "regions.properties",
-            "nodes/rendezvous.json", "nodes/stun_nodes.json", "nodes/first-run.tsv"
+            "nodes/nodes.json"
         )) {
             required("p2ponline/$path")
         }
@@ -463,7 +465,8 @@ abstract class VerifyMods : DefaultTask() {
             target.entry, "client/MenuController", "client/MenuView", "client/RoomPanel",
             "client/WorldRooms", "client/GuestLog", "client/ClientSettings",
             "net/Room", "net/RoomCode", "net/LanGame", "net/RelayChoice", "net/PlayerName",
-            "net/FirstRunNodes", "net/BackgroundChecks", "net/NodeDirectory"
+            "net/EasyTierWire", "net/EasyTierRpc", "net/EasyTierRelay", "net/EasyTierDirectory", "net/Stun",
+            "net/NodeSnapshot", "net/BackgroundChecks", "net/NodeDirectory"
         )
         for (type in requiredClasses) {
             required("$prefix$type.class")

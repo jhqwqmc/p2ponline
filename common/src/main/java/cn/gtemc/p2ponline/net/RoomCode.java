@@ -49,7 +49,7 @@ final class RoomCode {
         return value != null && value.length() == Room.CODE_LENGTH && value.matches("[a-z0-9]+");
     }
 
-    private static byte[] derive(String purpose, String code) throws GeneralSecurityException {
+    static byte[] derive(String purpose, String code) throws GeneralSecurityException {
         return MessageDigest.getInstance("SHA-256").digest(
                 ("p2ponline/v2/" + purpose + "/" + code).getBytes(StandardCharsets.US_ASCII));
     }

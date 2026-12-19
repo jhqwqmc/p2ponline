@@ -60,6 +60,7 @@ fun dependency(notation: String): Configuration = dependenciesByName.getOrPut(no
 
 val root = rootProject.layout.projectDirectory
 val core = dependency("root/agentCore")
+val bundledNodes = dependency(":common/bundledNodes")
 val game = sourceSets.create("game") {
     java.srcDir(root.dir("client/src/login/java"))
     val scope = compileOnlyConfigurationName
@@ -118,7 +119,9 @@ tasks.jar {
         "Implementation-Version" to rootProject.version.toString())
     from(root.file("LICENSE"))
     into("META-INF/p2ponline/common") {
-        from(core, game.output, root.dir("common/src/main/resources"), root.dir("client/src/main/resources"))
+        from(core, game.output, root.dir("client/src/main/resources"))
+        from(root.dir("common/src/main/resources")) { exclude("p2ponline/nodes/**") }
+        from(bundledNodes) { into("p2ponline/nodes") }
         exclude("assets/p2ponline/icon.png")
     }
 }
