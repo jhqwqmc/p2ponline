@@ -1,8 +1,9 @@
 Node directory
 
 The Update nodes workflow collects public endpoints in a single file.
-Client builds bundle the file. Manual updates use the same URL.
+Client builds and manual updates try GitHub first, then the mirror.
 https://raw.githubusercontent.com/jhqwqmc/p2ponline/nodes/nodes.json
+https://gh-proxy.com/https://raw.githubusercontent.com/jhqwqmc/p2ponline/nodes/nodes.json
 Clients measure reachability and latency locally.
 
 STUN directory

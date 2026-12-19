@@ -13,6 +13,7 @@ import java.util.zip.GZIPOutputStream;
 
 final class NodeSnapshot {
     static final String URL = "https://raw.githubusercontent.com/jhqwqmc/p2ponline/nodes/nodes.json";
+    private static final String MIRROR = "https://gh-proxy.com/" + URL;
     static final int LIMIT = 512 * 1024;
     static final String FILE = "nodes.bin";
     private static final String RESOURCE = "/p2ponline/nodes/nodes.json";
@@ -115,23 +116,44 @@ final class NodeSnapshot {
         return result;
     }
 
-    static byte[] download(NodeUpdates.Connection connection) throws IOException {
-        FutureTask<byte[]> pending = new FutureTask<>(() -> NodeUpdates.download(new URL(URL), LIMIT, connection));
-        Routes.worker("nodes-json", pending);
-        try {
-            return pending.get(15, TimeUnit.SECONDS);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new InterruptedIOException("Node update interrupted");
-        } catch (TimeoutException | ExecutionException failed) {
-            throw new IOException("Cannot download nodes.json", failed);
-        } finally {
-            pending.cancel(true);
+    static final class Download {
+        final String source;
+        final byte[] bytes;
+        final NodeSnapshot snapshot;
+
+        Download(String source, NodeUpdates.Connection connection) throws IOException {
+            this.source = source;
+            bytes = NodeUpdates.download(new URL(source), LIMIT, connection);
+            snapshot = parse(bytes);
         }
     }
 
+    static Download download(NodeUpdates.Connection connection) throws IOException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        IOException failure = new IOException("Cannot download nodes.json");
+        for (String source : Arrays.asList(URL, MIRROR)) {
+            NodeUpdates.checkInterrupted();
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) break;
+            long timeout = URL.equals(source) ? remaining / 2 : remaining;
+            FutureTask<Download> pending = new FutureTask<>(() -> new Download(source, connection));
+            Routes.worker("nodes-json", pending);
+            try {
+                return pending.get(timeout, TimeUnit.NANOSECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new InterruptedIOException("Node update interrupted");
+            } catch (TimeoutException | ExecutionException unavailable) {
+                failure.addSuppressed(new IOException(source, unavailable));
+            } finally {
+                pending.cancel(true);
+            }
+        }
+        throw failure;
+    }
+
     static void refresh(Path directory, Category kind, NodeUpdates.Connection connection) throws IOException {
-        NodeSnapshot snapshot = parse(download(connection));
+        NodeSnapshot snapshot = download(connection).snapshot;
         synchronized (NodeSnapshot.class) {
             Map<String, Object> data = cache(directory);
             data.put(kind.name().toLowerCase(Locale.ROOT), snapshot.page(kind));

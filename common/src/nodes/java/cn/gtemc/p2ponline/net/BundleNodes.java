@@ -15,16 +15,15 @@ public final class BundleNodes {
     static byte[] select(Path cache, boolean offline, NodeUpdates.Connection connection, Path generated) throws IOException {
         if (!offline) {
             try {
-                byte[] bytes = NodeSnapshot.download(connection);
-                NodeSnapshot.parse(bytes);
-                System.out.println("Bundling " + NodeSnapshot.URL);
+                NodeSnapshot.Download download = NodeSnapshot.download(connection);
+                System.out.println("Bundling " + download.source);
                 try {
-                    NodeUpdates.save(cache, "nodes.json", bytes);
+                    NodeUpdates.save(cache, "nodes.json", download.bytes);
                 } catch (IOException unavailable) {
                     NodeUpdates.checkInterrupted();
                     System.err.println("Cannot cache nodes.json: " + unavailable);
                 }
-                return bytes;
+                return download.bytes;
             } catch (IOException failure) {
                 NodeUpdates.checkInterrupted();
                 System.err.println("Cannot refresh nodes.json: " + (failure.getCause() == null ? failure : failure.getCause()));
