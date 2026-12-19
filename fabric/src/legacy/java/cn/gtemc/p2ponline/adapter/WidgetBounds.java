@@ -8,7 +8,7 @@ final class WidgetBounds {
     }
 
     static void avoid(LauncherPlacement placement, class_339 widget) {
-        // Reserve a full button row because 1.14 and 1.15 only expose width
+        // 1.14 and 1.15 expose only width. Placement assumes a full button row
         if (widget.visible) {
             placement.avoid(widget.x, widget.y, widget.getWidth(), 20);
         }

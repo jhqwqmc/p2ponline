@@ -12,7 +12,7 @@ final class LanGame {
     private LanGame() {
     }
 
-    // Only bridge a Java Edition LAN game on loopback
+    // The LAN bridge only connects to loopback
     static InetSocketAddress local(int port) {
         return new InetSocketAddress("127.0.0.1", port);
     }

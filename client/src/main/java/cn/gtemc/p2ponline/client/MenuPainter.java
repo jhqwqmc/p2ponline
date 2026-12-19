@@ -100,7 +100,7 @@ final class MenuPainter {
         }
     }
 
-    // Leave the native text field, selection and caret visible underneath
+    // The frame leaves a gap for the native text field, selection and caret
     private void frame(Control input) {
         rect(-149, 109, 298, 3, 0x60050a0d);
         rect(-147, 112, 294, 2, 0x30050a0d);
@@ -331,7 +331,7 @@ final class MenuPainter {
         int result = Math.min(64, canvas.width(c.value));
         int space = c.width - protocol - result - 32;
         String endpoint = c.text;
-        // Preserve ports and path endings when clipping addresses
+        // Clipping the middle keeps ports and path endings visible
         if (endpoint.codePointCount(0, endpoint.length()) > 10 && canvas.width(endpoint) > space) {
             String suffix = endpoint.substring(endpoint.offsetByCodePoints(endpoint.length(), -10));
             endpoint = fit(endpoint, space - canvas.width(suffix)) + suffix;
@@ -524,7 +524,7 @@ final class MenuPainter {
         if (x + width > ox - 4) {
             x = Math.max(-ox + 4, mouseX - 10 - width);
         }
-        // Split long URLs around the pointer when neither side has enough room
+        // Long URLs split above and below the pointer when neither side has enough room
         int above = Math.max(0, (oy + mouseY - 20) / 10);
         int below = Math.max(0, (oy - mouseY - 20) / 10);
         int top = lines.size() <= above ? lines.size() : lines.size() <= below ? 0 : above;
@@ -548,7 +548,7 @@ final class MenuPainter {
     }
 
     private void glyph(int[] rows, int x, int y, int color) {
-        // Align taller icons to the seven-pixel lettering
+        // Taller icons are centred on the seven-pixel lettering
         y += (7 - rows.length) / 2;
         for (int row = 0; row < rows.length; row++) {
             int start = -1;

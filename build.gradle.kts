@@ -29,7 +29,7 @@ data class Target(
 
     fun jarName(version: String) = "p2ponline-$loader-$version-mc$mc.jar"
 
-    // The build uses a newer Fabric Loader than most modpacks need
+    // The target matrix lists the latest stable Fabric Loader even when older versions work
     val fabricMinimum = if (loader == "fabric") when (release) {
         8, 16 -> "0.14.9"
         17 -> if (minor == 18 || minor == 19 && patch < 3) "0.14.9" else "0.14.21"
@@ -159,7 +159,7 @@ val matrix = providers.fileContents(layout.projectDirectory.file(".gradle/versio
         Target(game, kind, loader, java.toInt())
     }.toList()
 
-// Reuse the same screen variants when building the loader-free client.
+// The loader-free client shares screen variants with the mod builds
 extra.set("vanillaScreens", matrix.filter { it.old || it.mc == "1.13.2" || it.module == "fabric" }
     .associate { it.mc to (it.screen ?: it.hook) })
 
@@ -171,7 +171,7 @@ require(targets.isNotEmpty() && targets.distinctBy { it.id }.size == targets.siz
     "Empty or duplicate target selection. See .gradle/versions/targets.csv."
 }
 
-// Compile bundled dependencies at the game's Java level and relocate their packages
+// The build relocates bundled libraries and recompiles them for each target Java version
 val librarySources = configurations.dependencyScope("librarySources")
 val archives = configurations.resolvable("sourceArchives") {
     extendsFrom(librarySources.get())
@@ -315,7 +315,7 @@ val artifacts = targets.associateWith { target ->
         entries[target.variant to target.release]?.let { entry ->
             from(entry.flatMap { it.destinationDirectory })
         }
-        from("common/src/main/resources") { exclude("p2ponline/nodes/**") }
+        from("common/src/main/resources")
         from(bundledNodes) { into("p2ponline/nodes") }
         from("client/src/main/resources") {
             // Some GuiModList versions only accept a filename at the root of the JAR
@@ -465,7 +465,7 @@ abstract class VerifyMods : DefaultTask() {
             target.entry, "client/MenuController", "client/MenuView", "client/RoomPanel",
             "client/WorldRooms", "client/GuestLog", "client/ClientSettings",
             "net/Room", "net/RoomCode", "net/LanGame", "net/RelayChoice", "net/PlayerName",
-            "net/EasyTierWire", "net/EasyTierRpc", "net/EasyTierRelay", "net/EasyTierDirectory", "net/Stun",
+            "net/EasyTierWire", "net/EasyTierRpc", "net/EasyTierRelay", "net/Stun",
             "net/NodeSnapshot", "net/BackgroundChecks", "net/NodeDirectory"
         )
         for (type in requiredClasses) {

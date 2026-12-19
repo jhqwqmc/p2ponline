@@ -8,7 +8,7 @@ import java.util.function.Predicate;
 import java.util.zip.CRC32;
 
 final class Invite {
-    // These codes carry the handshake when the peers have no relay in common
+    // Handshake codes for peers without a shared relay
     static final String ROOM = "P1-";
     static final String REPLY = "R1-";
     static final SecureRandom RANDOM = new SecureRandom();
@@ -91,7 +91,7 @@ final class Invite {
         return result;
     }
 
-    // Invitations must never target arbitrary LAN or link-local services
+    // Invitations exclude local and link-local destinations
     static boolean usable(InetAddress address) {
         if (address.isLoopbackAddress() || address.isAnyLocalAddress() || address.isSiteLocalAddress()
                 || address.isLinkLocalAddress() || address.isMulticastAddress()) {

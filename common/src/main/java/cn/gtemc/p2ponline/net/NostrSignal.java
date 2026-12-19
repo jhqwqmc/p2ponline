@@ -18,7 +18,7 @@ final class NostrSignal extends SignalSocket {
     private final NostrSchnorr signer;
     private final String publicKey;
     private final Map<String, Long> pending = new ConcurrentHashMap<>();
-    // Signing must never stall game traffic or heartbeats
+    // Signing runs on a separate thread to keep heartbeats and game traffic moving
     private final ThreadPoolExecutor publisher = new ThreadPoolExecutor(0, 1, 30, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(16), task -> {
                 Thread thread = new Thread(task, "p2ponline-nostr-signer");
@@ -174,7 +174,7 @@ final class NostrSignal extends SignalSocket {
         if (!Signal.valid(data, !host)) return;
         byte[] digest = eventId(key, timestamp, content);
         if (!Signal.hex(digest).equals(id)) return;
-        // Bound public-key work even if the relay ignores subscription filters
+        // A relay can ignore subscription filters and flood the verifier
         long time = System.nanoTime();
         if (time - window >= TimeUnit.SECONDS.toNanos(1)) {
             checks = 0;

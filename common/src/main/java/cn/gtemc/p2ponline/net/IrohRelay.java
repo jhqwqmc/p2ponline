@@ -21,10 +21,6 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 final class IrohRelay implements Relay {
-    // Relay indexes refer to the room's local snapshot
-    static final List<String> DEFAULT_SERVERS = Collections.unmodifiableList(Arrays.asList(
-            "aps1-1.relay.n0.iroh.link", "euc1-1.relay.n0.iroh.link",
-            "use1-1.relay.n0.iroh.link", "usw1-1.relay.n0.iroh.link"));
     static final List<String> SERVERS = configuredServers(System.getProperty("p2ponline.relays", ""));
     // iroh-relay 1.7, src/protos/{handshake,relay,common}.rs
     private static final String V3 = "iroh-relay-v3";
@@ -78,19 +74,12 @@ final class IrohRelay implements Relay {
     }
 
     static List<String> configuredServers(String settings) {
-        if (settings.length() > RelayCatalog.MAX_IROH * 50 || settings.trim().isEmpty()) {
-            return DEFAULT_SERVERS;
+        Set<String> names = new LinkedHashSet<>();
+        for (String token : settings.split(",", -1)) {
+            String host = token.trim().toLowerCase(Locale.ROOT);
+            if (!validHost(host) || !names.add(host)) return Collections.emptyList();
         }
-        String[] names = settings.split(",", -1);
-        if (names.length > RelayCatalog.MAX_IROH) return DEFAULT_SERVERS;
-        for (int i = 0; i < names.length; i++) {
-            names[i] = names[i].trim().toLowerCase(Locale.ROOT);
-            if (!validHost(names[i])) return DEFAULT_SERVERS;
-            for (int j = 0; j < i; j++) {
-                if (names[j].equals(names[i])) return DEFAULT_SERVERS;
-            }
-        }
-        return Collections.unmodifiableList(Arrays.asList(names));
+        return Collections.unmodifiableList(new ArrayList<>(names));
     }
 
     static boolean validHost(String host) {
@@ -114,7 +103,7 @@ final class IrohRelay implements Relay {
             if (!relay.isOpen()) {
                 throw new IOException("Relay disconnected during authentication");
             }
-            // Avoid delaying small game frames and acknowledgements
+            // Nagle's algorithm can delay small game frames and acknowledgements
             try {
                 relay.socket.getSocket().setTcpNoDelay(true);
             } catch (java.net.SocketException ignored) {
@@ -158,7 +147,7 @@ final class IrohRelay implements Relay {
 
     private static void shutdown(WebSocket ws) {
         // nv's disconnect() can interrupt the reader inside the Forge class loader
-        // Close the socket directly and wake the writer with sendClose
+        // sendClose wakes the writer after the socket closes
         Socket raw = ws.getSocket();
         if (raw != null) {
             try {
@@ -276,7 +265,7 @@ final class IrohRelay implements Relay {
                     frame = outgoing.pollFirst(nextPing - now, TimeUnit.NANOSECONDS);
                     if (frame == null) continue;
                 }
-                // Keep one frame in nv's asynchronous queue so excess packets can still be dropped
+                // One frame in nv's queue leaves excess packets in the bounded relay queue
                 if (closed.get()) return;
                 write.accept(frame);
                 if (!sent.tryAcquire(8, TimeUnit.SECONDS)) {
@@ -407,7 +396,7 @@ final class IrohRelay implements Relay {
         try {
             authenticated.completeExceptionally(failure);
             outgoing.clear();
-            outgoing.offerFirst(new byte[0]); // Wake pollFirst() or a pending write acknowledgement
+            outgoing.offerFirst(new byte[0]); // Wakes the writer during shutdown
             sent.release();
             if (socket != null) {
                 shutdown(socket);

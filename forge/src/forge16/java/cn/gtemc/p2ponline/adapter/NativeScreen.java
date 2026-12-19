@@ -135,7 +135,7 @@ public final class NativeScreen extends Screen implements MenuView {
     @Override
     public void clearButtons() {
         releaseInput();
-        func_231035_a_(null); // Clear focus before replacing widgets
+        func_231035_a_(null); // Clears focus before replacing widgets
         func_231037_b__(false);
         field_230710_m_.clear();
         field_230705_e_.clear();

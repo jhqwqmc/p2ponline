@@ -1,6 +1,5 @@
 package cn.gtemc.p2ponline.net;
 
-// The guest supplies the name for display. It cannot establish identity
 final class PlayerName {
     private static final int MAX_HANDSHAKE = 4096;
     private static final int MAX_LOGIN = 8192;
@@ -27,7 +26,7 @@ final class PlayerName {
 
         int end = off + len;
         while (off < end) {
-            // Skip the host, port and trailing bytes by length alone
+            // Lengths alone suffice to skip the host, port and trailing fields
             if (step == Step.ENDPOINT || step == Step.TAIL) {
                 int skip = Math.min(remaining, end - off);
                 off += skip;
@@ -66,7 +65,7 @@ final class PlayerName {
                     step = Step.PROTOCOL;
                     break;
                 case PROTOCOL:
-                    // Skip the positive VarInt without retaining the protocol version
+                    // Only the length of the protocol VarInt matters
                     if (--remaining < (value < 128 ? 4 : 5)) {
                         return stop(false);
                     }

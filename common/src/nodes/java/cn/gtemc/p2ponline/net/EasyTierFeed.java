@@ -12,12 +12,11 @@ final class EasyTierFeed {
     static final String UPTIME = "https://uptime.qtet.cn/api/status-page/qteasytier";
     static final List<String> URLS = Collections.unmodifiableList(Arrays.asList(RUIXUAN, QTET, QICWKEN, UPTIME));
     static final int LIMIT = 256 * 1024;
-    static final int MAX_CANDIDATES = 12;
 
     private final Category kind;
     final Set<String> nodes = new LinkedHashSet<>();
     final Set<String> denied = new HashSet<>();
-    final Set<String> overseas = new HashSet<>();
+    private boolean listed;
 
     private EasyTierFeed(Category kind) {
         this.kind = kind;
@@ -31,8 +30,9 @@ final class EasyTierFeed {
         if (RUIXUAN.equals(url)) feed.ruixuan(root);
         else feed.statusPage(url, root, known);
         feed.nodes.removeAll(feed.denied);
-        feed.nodes.removeAll(feed.overseas);
-        if (feed.nodes.isEmpty() && feed.denied.isEmpty()) throw new IOException("No usable EasyTier endpoints");
+        if (!feed.listed && feed.nodes.isEmpty() && feed.denied.isEmpty()) {
+            throw new IOException("No usable EasyTier endpoints");
+        }
         return feed;
     }
 
@@ -63,7 +63,7 @@ final class EasyTierFeed {
             if (kind == Category.RELAY && !Boolean.TRUE.equals(node.get("allow_relay"))) {
                 denied.add(endpoint);
             } else {
-                add(endpoint);
+                nodes.add(endpoint);
             }
         }
     }
@@ -93,8 +93,10 @@ final class EasyTierFeed {
                 }
                 String endpoint = endpoint(label);
                 if (endpoint == null) continue;
-                if (foreign) overseas.add(endpoint);
-                else if (known.contains(endpoint) || !recommended && kind != Category.RELAY) add(endpoint);
+                // Monitor listings alone do not establish relay permission or the region of recommended nodes
+                listed = true;
+                if (foreign) denied.add(endpoint);
+                else if (known.contains(endpoint) || !recommended && kind != Category.RELAY) nodes.add(endpoint);
             }
         }
     }
@@ -104,17 +106,14 @@ final class EasyTierFeed {
         int split = label.indexOf('（');
         String endpoint = endpoint(split < 0 ? label : label.substring(0, split));
         if (endpoint == null) return;
+        listed = true;
         if (kind != Category.RELAY) {
-            add(endpoint);
+            nodes.add(endpoint);
         } else if (label.contains("禁中转") || label.contains("禁止中转")) {
             denied.add(endpoint);
         } else if (label.endsWith(" / 可中转）") || label.endsWith(" / 限速中转）")) {
-            add(endpoint);
+            nodes.add(endpoint);
         }
-    }
-
-    private void add(String endpoint) {
-        if (nodes.size() < MAX_CANDIDATES) nodes.add(endpoint);
     }
 
     private String endpoint(String address) {

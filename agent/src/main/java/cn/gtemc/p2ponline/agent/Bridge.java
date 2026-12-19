@@ -19,7 +19,7 @@ public final class Bridge {
         Agent.error(reason);
     }
 
-    // Resolve game types only after the transformer is in place.
+    // Game types resolve only after the transformer is installed.
     private static Hooks client() {
         Hooks active = hooks;
         if (active != null) return active;

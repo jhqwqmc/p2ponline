@@ -10,8 +10,6 @@ import java.util.Arrays;
 import static java.math.BigInteger.ONE;
 import static java.math.BigInteger.ZERO;
 
-// This BIP-340 implementation uses variable-time BigInteger arithmetic on secp256k1
-// Use only short-lived random relay identities independent of room keys
 final class NostrSchnorr {
     private static final BigInteger P = new BigInteger("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F", 16);
     private static final BigInteger N = new BigInteger("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141", 16);
@@ -33,6 +31,7 @@ final class NostrSchnorr {
     }
 
     static NostrSchnorr generate() {
+        // BigInteger arithmetic is variable-time. Each subscription uses a temporary key independent of room keys.
         BigInteger scalar;
         do {
             scalar = new BigInteger(256, Invite.RANDOM);
@@ -51,7 +50,7 @@ final class NostrSchnorr {
         BigInteger c = square(x).multiply(x).add(BigInteger.valueOf(7)).mod(P);
         BigInteger y = c.modPow(P.add(ONE).shiftRight(2), P);
         if (!square(y).equals(c)) return false;
-        // lift_x chooses even Y, so negate the point for sG - eP
+        // lift_x returns the even-Y point. Verification uses its negation in sG - eP
         Point negativeKey = new Point(x, y.testBit(0) ? y : P.subtract(y), ONE);
         Point result = linear(s, challenge(r, pubkey, message), negativeKey);
         return result != INFINITY && !result.y.testBit(0) && result.x.equals(rx);
@@ -89,12 +88,12 @@ final class NostrSchnorr {
     }
 
     private static Point generatorMultiple(BigInteger scalar) {
-        // Blind the secret scalar by a fresh multiple of the group order
+        // Fresh scalar blinding for each multiplication
         BigInteger blind = new BigInteger(64, Invite.RANDOM).setBit(64);
         return linear(scalar.add(blind.multiply(N)), ZERO, INFINITY);
     }
 
-    // Compute aG + bQ with a shared doubling step and one final inversion
+    // Joint multiplication aG + bQ with a single final inversion
     private static Point linear(BigInteger a, BigInteger b, Point q) {
         Point result = INFINITY;
         for (int i = Math.max(a.bitLength(), b.bitLength()) - 1; i >= 0; i--) {

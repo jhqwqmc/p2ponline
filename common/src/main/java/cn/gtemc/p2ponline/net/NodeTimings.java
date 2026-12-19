@@ -94,7 +94,7 @@ final class NodeTimings {
                     || "easytier+rpc".equals(scheme)) || !uri.getRawPath().isEmpty()) {
                 return null;
             }
-            // Keep numeric hosts and WSS paths out of the file
+            // Endpoint hashes keep IP addresses and WSS paths out of the cache
             return ByteBuffer.wrap(MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8)));
         } catch (URISyntaxException invalid) {
             return null;
@@ -134,8 +134,7 @@ final class NodeTimings {
         }
     }
 
-    // A failure may expire before the first pass finishes
-    // Keep its completion marker separate from routing data
+    // Failed probes can expire mid-scan, so completion is tracked separately
     synchronized boolean attempted(String key) {
         ByteBuffer id = endpointId(key);
         return samples.containsKey(id) || checked.contains(id) || order.containsKey(id);
@@ -156,7 +155,7 @@ final class NodeTimings {
     }
 
     // The background worker owns the pending file
-    // Publish under the reader lock without replacing newer live or manual measurements
+    // Newer live and manual measurements take precedence during the merge
     synchronized void publishTo(NodeTimings live, List<String> keys) {
         if (!pending || live.pending) {
             throw new IllegalStateException();

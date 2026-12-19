@@ -11,7 +11,7 @@ public final class MenuController {
     private final RoomPanel panel;
     private final Map<String, BooleanSupplier> focus = new HashMap<>();
     List<RoomPanel.Control> frame = Collections.emptyList();
-    // Keep the original widget list for click validation across label updates
+    // Click validation uses the original widget list even after labels change
     private List<RoomPanel.Control> displayed;
     private int poll;
     private boolean changed;
@@ -73,7 +73,7 @@ public final class MenuController {
         if (changed || bar == null || !Double.isFinite(x) || !Double.isFinite(y)) return false;
         double localX = x - centerX - bar.x;
         double localY = y - centerY - bar.y;
-        // Keep the scrollbar hit area clear of player rows
+        // The scrollbar hit area stops short of the player rows
         if (localX < -2 || localX >= bar.width + 3 || localY < 0 || localY >= bar.height) return false;
         dragging = true;
         lastDragY = y;
@@ -180,7 +180,7 @@ public final class MenuController {
     }
 
     private static boolean canReuse(RoomPanel.Control previous, RoomPanel.Control current) {
-        // Keep keyboard focus while the search results or countdown change
+        // Widget reuse preserves focus during search and countdown updates
         if ("guestSearch".equals(current.id) || current.hasCountdown()) {
             return current.id.equals(previous.id);
         }

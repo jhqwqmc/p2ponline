@@ -134,7 +134,7 @@ abstract class SrgScreen extends Screen implements MenuView {
 
     @Override
     public boolean m_7933_(int key, int scanCode, int modifiers) {
-        // Let focused buttons handle Enter and keypad Enter
+        // Focused buttons handle Enter and keypad Enter
         if ((key == 257 || key == 335) && input != null && m_7222_() == input
                 && input.m_94204_() && controller.submit()) {
             return true;

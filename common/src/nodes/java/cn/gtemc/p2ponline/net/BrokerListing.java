@@ -89,7 +89,7 @@ final class BrokerListing {
                 case "websockets+ssl":
                 case "websocket+tls":
                 case "websockets+tls":
-                    // The wiki lists only the WSS port, so use the conventional /mqtt path
+                    // The wiki lists the WSS port but omits the conventional /mqtt path
                     entries.add("wss://" + host + ":" + port + "/mqtt");
                     break;
                 case "ws":
@@ -105,7 +105,7 @@ final class BrokerListing {
                     }
                     break;
                 default:
-                    // Skip ports with unknown protocols or authentication requirements
+                    // Unknown protocol or authentication required
             }
         }
     }

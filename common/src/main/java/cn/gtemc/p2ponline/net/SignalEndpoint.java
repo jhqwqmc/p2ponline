@@ -29,7 +29,7 @@ final class SignalEndpoint {
         int port = uri.getPort() == -1 ? (plaintext ? 80 : 443) : uri.getPort();
         String path = uri.getRawPath();
         endpoint = host + ":" + port + (path.equals("/") ? "" : path);
-        // Preserve MQTT keys while keeping other protocols on the same host separate
+        // MQTT uses URL keys. Other protocols on the same host need distinct keys
         key = kind == Kind.EASYTIER ? "easytier+rpc://" + endpoint :
                 kind == Kind.MQTT ? url : kind.name().toLowerCase(Locale.ROOT) + "+" + scheme
                 + "://" + host + ":" + port + (path.isEmpty() ? "/" : path);
@@ -72,11 +72,11 @@ final class SignalEndpoint {
                         ? new SignalEndpoint(Kind.MQTT, scheme + "://" + authority, type.toUpperCase(Locale.ROOT)) : null;
             }
             if (type.equals("ntfy")) {
-                if (!scheme.equals("https") || !host.equals("ntfy.sh") || port != -1 && port != 443 ||
+                if (!scheme.equals("https") || port != -1 && port != 443 ||
                         !path.isEmpty() && !path.equals("/")) {
                     return null;
                 }
-                return new SignalEndpoint(Kind.NTFY, "https://ntfy.sh", "ntfy");
+                return new SignalEndpoint(Kind.NTFY, "https://" + host, "ntfy");
             }
             boolean tls = scheme.equals("wss");
             if (!tls && !scheme.equals("ws")) return null;

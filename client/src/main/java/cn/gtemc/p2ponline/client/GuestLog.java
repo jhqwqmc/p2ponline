@@ -93,7 +93,7 @@ public final class GuestLog implements Room.Monitor {
         public synchronized void route(InetSocketAddress source) {
             if (bridges.get(key) != this) return;
             address = source == null ? null : numeric(source);
-            // On newer clients wait until vanilla logs the bridge address unredacted
+            // Newer clients log route changes only after vanilla requests an unredacted address
             if (visible) {
                 String endpoint = address == null ? "relay (IP unavailable)" : "UDP " + address;
                 log("bridge #" + port + " -> " + endpoint);

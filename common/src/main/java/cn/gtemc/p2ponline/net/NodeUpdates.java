@@ -137,7 +137,7 @@ final class NodeUpdates {
         if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Invalid cache directory");
         }
-        // Check the entire list before removing any files
+        // Preflight checks prevent partial deletion when a path is invalid
         for (String file : files) {
             checkFile(directory.resolve(file));
         }

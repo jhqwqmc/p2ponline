@@ -31,7 +31,7 @@ abstract class PoseScreen extends SrgScreen {
 
             @Override
             void drawHead(PlayerInfo player, int x, int y, int size) {
-                // Through 1.19, draw the face and hat directly without PlayerFaceRenderer
+                // Through 1.19, the face and hat render without PlayerFaceRenderer
                 RenderSystem.m_157427_(GameRenderer::m_172817_);
                 RenderSystem.m_157429_(1, 1, 1, 1);
                 RenderSystem.m_157456_(0, player.m_105337_());

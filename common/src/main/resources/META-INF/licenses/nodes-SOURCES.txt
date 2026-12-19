@@ -1,16 +1,18 @@
 Node directory
 
-The Update nodes workflow collects public endpoints in a single file.
+The Update nodes workflow combines public directories and individual
+endpoints in nodes.json.
 Client builds and manual updates try GitHub first, then the mirror.
+Builds without a valid download package an empty directory.
 https://raw.githubusercontent.com/jhqwqmc/p2ponline/nodes/nodes.json
 https://gh-proxy.com/https://raw.githubusercontent.com/jhqwqmc/p2ponline/nodes/nodes.json
 Clients measure reachability and latency locally.
 
 STUN directory
 
-The bundled snapshot combines entries from these sources under the MIT
-licenses reproduced alongside this file. The client normalizes the endpoints,
-removes duplicates and filters private addresses.
+The workflow normalizes the endpoints, removes duplicates and filters
+private addresses. Licenses for the STUN sources used in published
+snapshots are reproduced alongside this file.
 
 pradt2, always-online-stun (nodes-pradt2-MIT.txt)
 https://github.com/pradt2/always-online-stun/tree/8f0743dbcd86ba96af9010bd033bcc89476116d9
@@ -29,8 +31,8 @@ Public Brokers, MQTT Community Wiki, by mqtt.org community members
 https://github.com/mqtt/mqtt.org/wiki/public_brokers
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).
 https://creativecommons.org/licenses/by/4.0/
-The workflow extracts supported anonymous endpoints from the table, normalizes
-their addresses and merges them with the bundled list.
+The workflow extracts supported anonymous endpoints from the table and
+normalizes their addresses.
 
 Additional signaling and relay directories
 
@@ -40,7 +42,7 @@ WebTorrent WebSocket trackers
 https://github.com/ngosang/trackerslist
 iroh production relay hostnames
 https://github.com/n0-computer/iroh/blob/main/iroh/src/defaults.rs
-Piping Server public instances (built-in ppng.io)
+Piping Server public instances
 https://github.com/nwtgck/piping-server#public-servers
 
 EasyTier shared nodes

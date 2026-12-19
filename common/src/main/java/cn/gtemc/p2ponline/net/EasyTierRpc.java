@@ -84,7 +84,7 @@ final class EasyTierRpc {
             body = new byte[envelope.remaining()];
             envelope.get(body);
         }
-        // Check the descriptor and reject fragments or extra fields.
+        // Re-encoding detects mismatched descriptors, fragments and extra fields
         if (!Arrays.equals(packet.payload, encode(packet.from, packet.to, domain, transaction, request, body))) {
             throw new IOException("Unexpected EasyTier signaling RPC");
         }

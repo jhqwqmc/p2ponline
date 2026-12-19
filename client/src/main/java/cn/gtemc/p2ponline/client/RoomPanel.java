@@ -371,7 +371,7 @@ public final class RoomPanel {
         if (amount == 0 || !Double.isFinite(amount)) return false;
         int max = scrollLimit();
         if (max <= 0) return false;
-        // Accumulate fractional trackpad input until a whole row can scroll
+        // Fractional trackpad input accumulates until it spans a full row
         if (wheel * amount < 0) {
             wheel = 0;
         }
@@ -1147,7 +1147,7 @@ public final class RoomPanel {
                 login = new LoginAttempt(listenerPort);
                 if (target.bridge.connectToWorld(listenerPort)) return true;
             } catch (RuntimeException unavailable) {
-                // Close the listener if vanilla cannot start login
+                // The listener closes if vanilla cannot start login
             }
             close();
             target.note(target.t("join.unavailable"), true);

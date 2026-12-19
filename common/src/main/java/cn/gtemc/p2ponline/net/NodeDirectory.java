@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -62,7 +63,6 @@ public final class NodeDirectory {
         GROUPS.get(Category.SIGNAL).setPlaintext(allow);
     }
 
-    // Keep disk and network I/O off the client thread
     public static void clientTick(boolean connecting) {
         joining = connecting;
         if (REQUESTED.get() && CHECKING.compareAndSet(false, true)) {
@@ -122,7 +122,7 @@ public final class NodeDirectory {
                         if (group.background != batch) continue;
                         batch.record(Data.PENDING, target, ms);
                     }
-                    // Save each result before showing it so short sessions still make progress
+                    // Per-probe saves let short sessions resume where they stopped
                     Data.PENDING.saveAutomatically();
                     group.progress(batch);
                     work = true;
@@ -226,22 +226,22 @@ public final class NodeDirectory {
         return nodes;
     }
 
-    private static Target signalTarget(SignalEndpoint endpoint) {
+    static Target signalTarget(SignalEndpoint endpoint) {
         return new Target(endpoint.key, endpoint.protocol, endpoint.endpoint, () -> {
             endpoint.probe();
             return true;
         });
     }
 
-    private static Target stunTarget(String endpoint) {
+    static Target stunTarget(String endpoint) {
         boolean et = endpoint.startsWith(Stun.EASYTIER);
         return new Target(Stun.key(endpoint), et ? "EasyTier" : "STUN",
                 et ? endpoint.substring(Stun.EASYTIER.length()) : endpoint, () -> Stun.test(endpoint));
     }
 
-    private static Target relayTarget(String host) {
+    static Target relayTarget(String host) {
         return new Target(relayKey(host), RelayCatalog.protocol(host),
-                RelayCatalog.easyTier(host) ? host.substring(6) : host, () -> RelayCatalog.probe(host));
+                RelayCatalog.endpoint(host), () -> RelayCatalog.probe(host));
     }
 
     static List<String> stunCandidates() {
@@ -293,7 +293,7 @@ public final class NodeDirectory {
 
     static List<String> relays(NodeSnapshot snapshot, CustomNodes custom, NodeTimings times) {
         Map<String, String> keys = new LinkedHashMap<>();
-        if (snapshot != null && IrohRelay.SERVERS != IrohRelay.DEFAULT_SERVERS) {
+        if (snapshot != null && !IrohRelay.SERVERS.isEmpty()) {
             for (String host : IrohRelay.SERVERS) keys.put(relayKey(host), host);
         } else {
             if (snapshot != null) {
@@ -406,7 +406,7 @@ public final class NodeDirectory {
         }
     }
 
-    // Initialize off the render thread to avoid disk and network I/O
+    // Lazy initialization keeps file access off the render thread
     private static final class Data {
         static final Path PATH = ConfigFiles.CLIENT.resolveSibling("nodes");
         static final boolean CUSTOM_ONLY = customOnly();
@@ -680,12 +680,23 @@ public final class NodeDirectory {
             Progress progress = new Progress(nodes, batch.size());
             current = progress.status(Phase.TESTING);
             try {
-                NodeChecks.run(batch, kind == Category.STUN ? 4 : 3, (node, duration) -> {
+                int parallelism = kind == Category.STUN ? 4 : 3;
+                BiConsumer<Target, Long> report = (node, duration) -> {
                     progress.add(node, duration);
                     if (progress.finished < 8 || System.nanoTime() - progress.published >= TimeUnit.MILLISECONDS.toNanos(200)) {
                         current = progress.status(Phase.TESTING);
                     }
-                });
+                };
+                NodeChecks.run(batch, parallelism, report);
+                if (quick && batch.size() < nodes.size() && progress.successful == 0) {
+                    Set<Target> tested = new HashSet<>(batch);
+                    List<Target> remaining = NodeChecks.interleave(nodes);
+                    remaining.removeIf(tested::contains);
+                    progress.total = nodes.size();
+                    current = progress.status(Phase.TESTING);
+                    NodeChecks.run(remaining, parallelism, report, () -> progress.successful > 0);
+                    progress.total = progress.finished;
+                }
             } catch (InterruptedException stopped) {
                 outcome = Phase.CANCELLED;
             }
@@ -713,7 +724,7 @@ public final class NodeDirectory {
                 outcome = Phase.CACHE_FAILED;
             }
             current = progress.status(outcome);
-            if (quick && outcome == Phase.DONE && batch.size() < nodes.size()) {
+            if (quick && outcome == Phase.DONE && progress.finished < nodes.size()) {
                 resumeChecks();
             }
         }
@@ -722,7 +733,7 @@ public final class NodeDirectory {
     private static final class Progress {
         final List<Target> targets;
         final Map<String, Long> results;
-        final int total;
+        int total;
         int finished;
         int successful;
         long fastest;

@@ -18,8 +18,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 
 final class RelayPiping implements Relay {
-    static final String HOST = "ppng.io";
-    private static final String BASE = "https://" + HOST;
     private static final int MAX_PEERS = 16;
     private static final int MAX_HANDSHAKE = 320;
     private static final int IDLE_MS = 15000;
@@ -44,20 +42,21 @@ final class RelayPiping implements Relay {
         inbox = Routes.worker("piping-inbox", this::listen);
     }
 
-    static RelayPiping connect(KeyPair identity, BiConsumer<byte[], byte[]> receive) throws IOException {
-        if (!probe()) throw new IOException("Piping transfer unavailable");
-        return new RelayPiping(BASE, identity, receive);
+    static RelayPiping connect(String base, KeyPair identity, BiConsumer<byte[], byte[]> receive) throws IOException {
+        if (!probe(base)) throw new IOException("Piping transfer unavailable");
+        return new RelayPiping(base, identity, receive);
     }
 
-    // Read the nonce before the PUT finishes to detect proxies that buffer the stream
-    static boolean probe() throws IOException {
+    // A buffering proxy delays the nonce until the PUT finishes
+    static boolean probe(String base) throws IOException {
+        if (!RelayCatalog.validPiping(base)) throw new IOException("Invalid Piping endpoint");
         FutureTask<Boolean> task = new FutureTask<>(() -> {
-            for (InetAddress address : InetAddress.getAllByName(HOST)) {
+            for (InetAddress address : InetAddress.getAllByName(RelayCatalog.endpoint(base))) {
                 if (!Invite.usable(address)) {
                     throw new IOException("Non-public Piping server address");
                 }
             }
-            return transfer(BASE);
+            return transfer(base);
         });
         Routes.worker("piping-probe", task);
         try {
@@ -207,7 +206,7 @@ final class RelayPiping implements Relay {
                         output.write(local);
                         write(output, envelope.payload);
                     }
-                    // Bound the progress response and release the path before the next handshake
+                    // The progress response holds the path until the stream closes
                     try (InputStream response = download(put)) {
                         byte[] buffer = new byte[512];
                         int n;
@@ -243,7 +242,7 @@ final class RelayPiping implements Relay {
             if (sender == null) {
                 sender = Routes.worker("piping-handshakes", this::sendHandshakes);
             }
-            // Room retries outpace unmatched PUTs, so allow only one pending request per recipient
+            // Unmatched PUTs can outlive the retry interval, so each recipient gets one pending request
             Envelope envelope = new Envelope(destination, packet);
             if (pending.add(envelope.path) && !handshakes.offer(envelope)) {
                 pending.remove(envelope.path);
@@ -311,7 +310,7 @@ final class RelayPiping implements Relay {
             link.stop();
         }
         links.clear();
-        // Older JDKs may block on JSSE disconnect, so keep it off the room thread
+        // JSSE disconnect can block the room thread on older JDKs
         if (!requests.isEmpty()) {
             Routes.worker("piping-close", () -> requests.forEach(HttpURLConnection::disconnect));
         }

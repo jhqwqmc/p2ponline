@@ -21,7 +21,7 @@ final class ForgeLogin {
             if (manager == null) return;
             channel = manager.channel();
         } catch (IllegalAccessError | NoSuchFieldError | NoSuchMethodError unsupported) {
-            // Fall back to vanilla if the access transformer or Forge patch is missing
+            // Vanilla handles login if the access transformer or Forge patch is missing
             unavailable = true;
             return;
         }

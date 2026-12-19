@@ -5,5 +5,3 @@
 *.png binary
 /docs export-ignore
 /docs/** export-ignore
-# Preserve the original bytes of bundled node catalogs
-common/src/main/resources/p2ponline/nodes/* -text !eol

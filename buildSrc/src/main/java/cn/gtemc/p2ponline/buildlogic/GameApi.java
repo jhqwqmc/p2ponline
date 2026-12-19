@@ -201,7 +201,7 @@ public final class GameApi {
             @Override
             public FieldVisitor visitField(int access, String field, String desc, String sig, Object value) {
                 if ((access & Opcodes.ACC_PRIVATE) != 0) {
-                    // Our Forge access transformer exposes this field on the login screen
+                    // The Forge access transformer makes this login screen field public at runtime
                     if (!loginScreen
                             || !"field_146371_g".equals(names.mapFieldName(reader.getClassName(), field, desc))) {
                         return null;

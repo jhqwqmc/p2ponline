@@ -21,7 +21,7 @@ final class LegacySources {
     }
 
     static NodeCatalog load(Path directory) {
-        return LegacyCatalog.withUpdates(NodeCatalog.bundled(), read(directory, Source.STUN),
+        return LegacyCatalog.parse(read(directory, Source.STUN),
                 read(directory, Source.MQTT), read(directory, Source.NOSTR), read(directory, Source.TRACKER));
     }
 
@@ -31,28 +31,18 @@ final class LegacySources {
     }
 
     static List<String> relays(Path directory) {
-        Set<String> hosts = new LinkedHashSet<>(IrohRelay.DEFAULT_SERVERS);
-        for (String host : cached(directory)) {
-            if (hosts.size() == RelayCatalog.MAX_IROH) break;
-            hosts.add(host);
-        }
-        hosts.add(RelayPiping.HOST);
-        return Collections.unmodifiableList(new ArrayList<>(hosts));
+        return Collections.unmodifiableList(new ArrayList<>(cached(directory)));
     }
 
-    // Only distinct public n0 production hosts may be added from a local snapshot
+    // Cached iroh entries are limited to distinct production hosts
     private static Set<String> cached(Path directory) {
         Set<String> hosts = new LinkedHashSet<>();
-        for (String host : NodeUpdates.read(directory, Source.IROH.file, 512).split("\\r?\\n")) {
-            if (!RelayCatalog.validHost(host) || !hosts.add(host) || hosts.size() > RelayCatalog.MAX_IROH) {
+        for (String host : NodeUpdates.read(directory, Source.IROH.file, Source.IROH.limit).split("\\r?\\n")) {
+            if (!RelayCatalog.validHost(host) || !hosts.add(host)) {
                 return Collections.emptySet();
             }
         }
         return hosts.size() < Source.IROH.minimum ? Collections.emptySet() : hosts;
-    }
-
-    static int refresh(Path directory) throws IOException {
-        return refresh(directory, NodeUpdates::open, 15_000, Source.values());
     }
 
     // Only the caller writes completed downloads, so cancelled requests cannot replace a snapshot.
@@ -101,7 +91,7 @@ final class LegacySources {
         }
     }
 
-    // Exclude staging, test code, tenant domains and comments
+    // Only production constants count, excluding staging, tests, tenant domains and comments
     private static byte[] parseRelays(Path directory, byte[] bytes) throws IOException {
         if (bytes.length > Source.IROH.limit) {
             throw new IOException("Oversized iroh directory");
@@ -124,9 +114,7 @@ final class LegacySources {
             String host = constants.group(1);
             if (!RelayCatalog.validHost(host)) continue;
             valid++;
-            if (hosts.size() < RelayCatalog.MAX_IROH) {
-                hosts.add(host);
-            }
+            hosts.add(host);
         }
         if (hosts.size() < Source.IROH.minimum || valid * 2 < listed || hosts.size() * 2 < cached(directory).size()) {
             throw new IOException("Incomplete iroh production directory");
@@ -179,7 +167,7 @@ final class LegacySources {
                     needsPort = false;
                 }
             }
-            // Allow for headings and prose around seven-line tables
+            // The seven-line broker tables can include headings and prose
             if (needsPort || addresses * 12 < rows) return 0;
             // The wiki also lists brokers that need credentials or use unsupported protocols
             Set<String> hosts = new HashSet<>();
@@ -194,7 +182,7 @@ final class LegacySources {
             return hosts.size() * 3 >= addresses ? secure.size() : 0;
         }
 
-        // Count distinct hosts usable by default, regardless of extra ports or paths
+        // Multiple ports and paths on one host count once toward the minimum
         int size(String text) {
             if (text.isEmpty()) return 0;
             int count = this == MQTT ? brokers(text) : lines(text);

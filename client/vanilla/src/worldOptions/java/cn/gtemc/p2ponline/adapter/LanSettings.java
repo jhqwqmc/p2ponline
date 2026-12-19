@@ -6,7 +6,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.WorldOptionsScreen;
 
-// Only the P2P shortcut should scroll World Options to Multiplayer
+// Only the P2P shortcut scrolls World Options to Multiplayer
 final class LanSettings extends WorldOptionsScreen {
     private LanSettings(Screen parent) {
         super(parent, Minecraft.getInstance().level);
@@ -23,7 +23,7 @@ final class LanSettings extends WorldOptionsScreen {
             if (child instanceof AbstractContainerWidget area) {
                 for (var option : area.children()) {
                     if (option instanceof EditBox port) {
-                        // Reserve space for the title above the port field
+                        // The 26-pixel gap leaves room for the title above the port field
                         area.setScrollAmount(area.scrollAmount() + port.getY() - area.getY() - 26);
                         return;
                     }

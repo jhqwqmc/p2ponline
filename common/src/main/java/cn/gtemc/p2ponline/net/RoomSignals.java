@@ -5,11 +5,12 @@ import java.nio.ByteBuffer;
 import java.util.*;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 final class RoomSignals implements AutoCloseable {
-    private static final int GLOBAL = 0;
-    private static final int REGIONAL = 1;
+    private static final int MQTT = 0;
+    private static final int MQTT_BACKUP = 1;
     private static final int NOSTR = 2;
     private static final int PEER = 3;
     private static final int TRACKER = 4;
@@ -17,6 +18,7 @@ final class RoomSignals implements AutoCloseable {
     private static final int EASYTIER = 6;
     private static final int[] GUEST_DELAY_MS = {0, 600, 1200, 1800, 3000, 4400, 6500, 8500};
     private final AtomicReferenceArray<Signal> connections = new AtomicReferenceArray<>(EASYTIER);
+    private final AtomicInteger pending = new AtomicInteger();
     private final CountDownLatch stopped = new CountDownLatch(1);
     private final String topic;
     private final byte[] local;
@@ -40,7 +42,7 @@ final class RoomSignals implements AutoCloseable {
     static int group(SignalEndpoint endpoint) {
         switch (endpoint.kind) {
             case MQTT:
-                return endpoint.host.equals("broker.emqx.io") ? GLOBAL : REGIONAL;
+                return MQTT;
             case NOSTR:
                 return NOSTR;
             case PEERJS:
@@ -59,25 +61,30 @@ final class RoomSignals implements AutoCloseable {
     static List<List<SignalEndpoint>> slots(List<SignalEndpoint> ranked, boolean allowPlaintext) {
         Map<Integer, List<SignalEndpoint>> groups = new LinkedHashMap<>();
         int sharedNode = EASYTIER;
+        String firstBroker = null;
         for (SignalEndpoint node : ranked) {
             if (!node.plaintext || allowPlaintext) {
                 int slot = node.kind == SignalEndpoint.Kind.EASYTIER ? sharedNode++ : group(node);
+                if (slot == MQTT) {
+                    if (firstBroker == null) firstBroker = node.host;
+                    else if (!firstBroker.equals(node.host)) slot = MQTT_BACKUP;
+                }
                 groups.computeIfAbsent(slot, key -> new ArrayList<>()).add(node);
             }
         }
-        List<List<SignalEndpoint>> slots = new ArrayList<>(groups.values());
-        // Keep a common MQTT broker in the first two slots for peers with different favorites
-        int global = slots.indexOf(groups.get(GLOBAL));
-        if (global > 1) {
-            slots.add(1, slots.remove(global));
-        }
-        return slots;
+        return new ArrayList<>(groups.values());
     }
 
-    static long delay(boolean host, int rank) {
-        if (host) return rank * 350L;
+    static long delay(boolean host, int rank, int count) {
+        if (rank == 0) return 0;
         int last = GUEST_DELAY_MS.length - 1;
-        return rank <= last ? GUEST_DELAY_MS[rank] : GUEST_DELAY_MS[last] + (rank - last) * 1500L;
+        long initial = host ? rank * 350L : rank <= last ? GUEST_DELAY_MS[rank]
+                : GUEST_DELAY_MS[last] + (rank - last) * 1500L;
+        return Math.min(initial, 8000L * rank / (count - 1));
+    }
+
+    boolean firstAttemptsPending() {
+        return pending.get() > 0;
     }
 
     Map<String, Long> start() {
@@ -86,11 +93,12 @@ final class RoomSignals implements AutoCloseable {
         int subscription = 0;
         for (int i = 0; i < slots.size(); i++) {
             List<SignalEndpoint> choices = slots.get(i);
-            long delay = delay(host, i);
+            long delay = delay(host, i, slots.size());
             if (choices.get(0).kind == SignalEndpoint.Kind.EASYTIER) {
                 shared.put(choices.get(0).url, delay);
             } else {
                 int slot = subscription++;
+                pending.incrementAndGet();
                 Routes.worker("signal-" + slot, () -> maintain(slot, choices, delay));
             }
         }
@@ -99,6 +107,7 @@ final class RoomSignals implements AutoCloseable {
 
     private void maintain(int slot, List<SignalEndpoint> choices, long delay) {
         int attempt = 0;
+        boolean firstPass = true;
         try {
             // A fast login can cancel slower fallbacks before they start
             if (stopped.await(delay, TimeUnit.MILLISECONDS)) {
@@ -116,6 +125,10 @@ final class RoomSignals implements AutoCloseable {
                     if (closed) return;
                     NodeDirectory.measured(endpoint.key, NodeDirectory.elapsed(start));
                     connections.set(slot, channel);
+                    if (firstPass) {
+                        firstPass = false;
+                        pending.decrementAndGet();
+                    }
                     while (!closed && channel.isOpen() && (!endpoint.plaintext || NodeDirectory.allowPlaintext())) {
                         if (stopped.await(500, TimeUnit.MILLISECONDS)) return;
                     }
@@ -126,13 +139,18 @@ final class RoomSignals implements AutoCloseable {
                     connections.set(slot, null);
                 }
                 attempt++;
-                if (stopped.await(attempt % Math.min(3, choices.size()) == 0 ? 45000 : 800,
-                        TimeUnit.MILLISECONDS)) {
+                if (firstPass && attempt >= choices.size()) {
+                    firstPass = false;
+                    pending.decrementAndGet();
+                }
+                if (stopped.await(attempt % choices.size() == 0 ? 45000 : 800, TimeUnit.MILLISECONDS)) {
                     return;
                 }
             }
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
+        } finally {
+            if (firstPass) pending.decrementAndGet();
         }
     }
 
@@ -181,7 +199,7 @@ final class RoomSignals implements AutoCloseable {
         }
     }
 
-    // Reply once on the channel that delivered the verified query
+    // A verified query gets one reply on the channel that delivered it
     void reply(int slot, byte[] to, byte[] packet) {
         if (!host || closed || slot < 0 || slot >= connections.length() || packet.length < 29
                 || packet.length > 320 || packet[0] != RoomCode.ANSWER) {
@@ -201,7 +219,7 @@ final class RoomSignals implements AutoCloseable {
     public void close() {
         closed = true;
         // Interrupts can close the shared ZIP channel on older Forge loaders
-        // Wake sleepers cooperatively and let active handshakes reach their deadlines
+        // The latch wakes idle workers without interrupting active handshakes
         stopped.countDown();
         boolean interrupted = Thread.interrupted();
         try {

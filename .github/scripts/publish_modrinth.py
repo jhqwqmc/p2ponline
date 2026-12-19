@@ -115,7 +115,7 @@ def request(path, *, method="GET", upload=None, changes=None):
         method = "PATCH"
         headers["Content-Type"] = "application/json"
         body = json.dumps(changes, ensure_ascii=False).encode()
-    # Only retry rate limits, a lost response can still mean the upload succeeded
+    # Retrying after a lost response can duplicate a successful upload
     for attempt in range(4):
         conn = http.client.HTTPSConnection("api.modrinth.com", timeout=90)
         try:

@@ -26,27 +26,15 @@ final class NodeSnapshot {
         for (Category kind : Category.values()) easyTier.put(kind, new LinkedHashSet<>());
     }
 
-    static NodeSnapshot defaults() {
-        NodeSnapshot result = new NodeSnapshot();
-        NodeCatalog catalog = NodeCatalog.bundled();
-        result.stun.addAll(catalog.stun);
-        result.signals.addAll(catalog.signals);
-        result.relays.addAll(IrohRelay.DEFAULT_SERVERS);
-        result.relays.add(RelayPiping.HOST);
-        for (Category kind : Category.values()) result.easyTier.get(kind).addAll(EasyTierDirectory.bundled(kind));
-        return result;
-    }
-
-    private static class Bundled {
+    private static final class Bundled {
         static final NodeSnapshot INSTANCE = read();
 
         private static NodeSnapshot read() {
             try (InputStream input = NodeSnapshot.class.getResourceAsStream(RESOURCE)) {
                 if (input != null) return parse(NodeUpdates.bounded(input, LIMIT));
-            } catch (IOException invalid) {
-                throw new IllegalStateException("Invalid bundled nodes.json", invalid);
+            } catch (IOException | SecurityException ignored) {
             }
-            return defaults();
+            return new NodeSnapshot();
         }
     }
 
@@ -175,7 +163,7 @@ final class NodeSnapshot {
     private void readPage(Category kind, Map<String, Object> page) throws IOException {
         List<Object> nodes = page == null ? null : Json.list(page.get("nodes"));
         List<Object> shared = page == null ? null : Json.list(page.get("easytier"));
-        if (nodes == null || nodes.isEmpty() || shared == null || shared.size() > 12) {
+        if (nodes == null || shared == null) {
             throw new IOException("Invalid " + kind + " directory");
         }
         String prefix = kind == Category.STUN ? Stun.EASYTIER : "tcp://";
@@ -183,15 +171,15 @@ final class NodeSnapshot {
             String address = Json.string(item);
             if (address == null || !address.startsWith(prefix)
                     || !NodeCatalog.validHostPort(address.substring(prefix.length()))
-                    || Integer.parseInt(address.substring(address.lastIndexOf(':') + 1)) < 1024
-                    || kind == Category.RELAY && address.equals("tcp://" + EasyTierDirectory.DREAMLIFE)) {
+                    || Integer.parseInt(address.substring(address.lastIndexOf(':') + 1)) < 1024) {
                 throw new IOException("Invalid EasyTier endpoint");
             }
             easyTier.get(kind).add(address);
         }
         Set<SignalEndpoint> endpoints = new LinkedHashSet<>();
         Set<String> addresses = new LinkedHashSet<>();
-        for (Object item : nodes) {
+        for (int i = 0; i < nodes.size(); i++) {
+            Object item = nodes.get(i);
             if (kind == Category.SIGNAL) {
                 List<Object> row = Json.list(item);
                 String type = row != null && row.size() == 2 ? Json.string(row.get(0)) : null;
@@ -200,9 +188,18 @@ final class NodeSnapshot {
                 endpoints.add(signal);
             } else {
                 String address = Json.string(item);
-                boolean valid = kind == Category.STUN ? address != null && NodeCatalog.validHostPort(address)
-                        : RelayPiping.HOST.equals(address) || RelayCatalog.validHost(address);
-                if (!valid) throw new IOException("Invalid " + kind + " endpoint");
+                if (kind == Category.RELAY) {
+                    // The published v1 list ends with a bare Piping host after the iroh regions.
+                    if (i > 0 && i == nodes.size() - 1 && NodeCatalog.domain(address)
+                            && !address.endsWith(".iroh.link")) {
+                        address = "https://" + address;
+                    }
+                    if (!RelayCatalog.validHost(address) && !RelayCatalog.validPiping(address)) {
+                        throw new IOException("Invalid relay endpoint");
+                    }
+                } else if (address == null || !NodeCatalog.validHostPort(address)) {
+                    throw new IOException("Invalid STUN endpoint");
+                }
                 addresses.add(address);
             }
         }

@@ -3,8 +3,6 @@ package cn.gtemc.p2ponline.net;
 import java.io.IOException;
 import java.net.*;
 import java.nio.ByteBuffer;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.*;
@@ -12,11 +10,8 @@ import java.util.function.ObjLongConsumer;
 
 final class Stun {
     static final String EASYTIER = "easytier+udp://";
-    static final List<String> EASYTIER_SERVERS = Collections.unmodifiableList(Arrays.asList(
-            EASYTIER + "183.230.36.171:11010", EASYTIER + "225284.xyz:11010",
-            EASYTIER + EasyTierDirectory.AKKIO, EASYTIER + EasyTierDirectory.DREAMLIFE));
-    private static final int MAX_CANDIDATES = 3;
     private static final long SERVER_TIMEOUT = TimeUnit.MILLISECONDS.toNanos(1500);
+    private static final long RETRY_INTERVAL = TimeUnit.MILLISECONDS.toNanos(500);
     private static final int COOKIE = 0x2112a442;
     private static final int MAPPED_ADDRESS = 0x0001;
     private static final int XOR_MAPPED_ADDRESS = 0x0020;
@@ -28,7 +23,7 @@ final class Stun {
         return server.startsWith(EASYTIER) ? server : "stun://" + server;
     }
 
-    // Probe on the game socket to reuse the same UDP mapping for peer traffic
+    // Probing on the game socket preserves the UDP mapping for peer traffic
     static Optional<InetSocketAddress> probe(DatagramSocket socket) {
         return probe(socket, NodeDirectory.stunCandidates(), Stun::resolve, NodeDirectory::measured);
     }
@@ -36,14 +31,16 @@ final class Stun {
     static Optional<InetSocketAddress> probe(DatagramSocket socket, List<String> servers, Resolver resolver,
                                              ObjLongConsumer<String> measured) {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(2900);
-        int count = Math.min(MAX_CANDIDATES, servers.size());
-        for (int i = 0; i < count; i++) {
+        for (int i = 0; i < servers.size(); i++) {
             long now = System.nanoTime();
-            if (now >= deadline || socket.isClosed() || Thread.currentThread().isInterrupted()) {
+            long remaining = deadline - now;
+            if (remaining < TimeUnit.MILLISECONDS.toNanos(1) || socket.isClosed()
+                    || Thread.currentThread().isInterrupted()) {
                 break;
             }
-            // Reserve half of the remaining budget for fallback nodes
-            long budget = Math.min(SERVER_TIMEOUT, (deadline - now) / Math.min(2, count - i));
+            // Long lists still need time for a reply and a retry.
+            long share = Math.max(RETRY_INTERVAL, remaining / (servers.size() - i));
+            long budget = Math.min(remaining, Math.min(SERVER_TIMEOUT, share));
             String server = servers.get(i);
             Optional<InetSocketAddress> result = tryServer(socket, () -> request(server, resolver), now + budget, true);
             record(measured, server, now, result.isPresent());
@@ -63,7 +60,7 @@ final class Stun {
         }
     }
 
-    // Measure one attempt on a separate socket to avoid consuming room traffic
+    // A separate test socket prevents probes from consuming game traffic
     static boolean test(DatagramSocket socket, Callable<InetSocketAddress> resolver) {
         return tryServer(socket, () -> request(resolver.call(), false),
                 System.nanoTime() + SERVER_TIMEOUT, false).isPresent();
@@ -93,7 +90,7 @@ final class Stun {
 
     private static boolean publicServer(InetAddress address) {
         if (!(address instanceof Inet4Address) || !Invite.usable(address)) return false;
-        // Exclude documentation, special protocol assignments and deprecated 6to4 anycast
+        // Reserved documentation, protocol and deprecated 6to4 anycast ranges
         String ip = address.getHostAddress();
         return !ip.startsWith("192.0.0.") && !ip.startsWith("192.0.2.") && !ip.startsWith("192.88.99.")
                 && !ip.startsWith("198.51.100.") && !ip.startsWith("203.0.113.");
@@ -148,7 +145,7 @@ final class Stun {
         // Truncation breaks the required four-byte alignment
         DatagramPacket reply = new DatagramPacket(new byte[1501], 1501);
 
-        // Reuse the transaction ID because slow DNS can leave less than one retry interval
+        // Retries share a transaction ID because slow DNS can leave less than one retry interval
         for (int remaining = retry ? 2 : 1; remaining > 0 && System.nanoTime() < deadline; remaining--) {
             socket.send(query);
             long now = System.nanoTime();
@@ -173,7 +170,7 @@ final class Stun {
     }
 
     static long retryDelay(long remainingNanos) {
-        return Math.min(TimeUnit.MILLISECONDS.toNanos(500),
+        return Math.min(RETRY_INTERVAL,
                 Math.max(TimeUnit.MILLISECONDS.toNanos(100), remainingNanos / 2));
     }
 

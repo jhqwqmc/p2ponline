@@ -34,7 +34,7 @@ final class VanillaPatches extends ClassVisitor {
         if (!reader.getClassName().equals(name)) {
             throw new IllegalArgumentException("Expected " + name + ", found " + reader.getClassName());
         }
-        // Preserve game stack maps. Computing frames here would load classes during premain.
+        // Recomputing stack map frames here would load game classes during premain.
         ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
         reader.accept(new VanillaPatches(writer, names, name), 0);
         return writer.toByteArray();
@@ -112,8 +112,8 @@ final class VanillaPatches extends ClassVisitor {
         if (instance && key.equals(missingMember)) missingMember = null;
         if (!instance || !pending.remove(key)) return super.visitMethod(access, name, descriptor, signature, exceptions);
 
-        // Some obfuscators drop even 'this' from the stack map at RETURN. Keep the body and
-        // all its frames intact and run the hook in a straight-line wrapper with fresh locals.
+        // Some obfuscators drop 'this' from the stack map at RETURN. A straight-line wrapper
+        // gives the hook fresh locals and preserves the original method's frames.
         String body = "p2ponline$original$" + name;
         MethodVisitor method = super.visitMethod(access, name, descriptor, signature, exceptions);
         method.visitCode();
@@ -139,7 +139,7 @@ final class VanillaPatches extends ClassVisitor {
         super.visitEnd();
     }
 
-    // Put both branches in a new method so the original init and resize need no new frames.
+    // A separate method for both branches avoids adding frames to init and resize.
     private void addLauncherMethod() {
         String button = required("button");
         String type = "L" + button + ";";

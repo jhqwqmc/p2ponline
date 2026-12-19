@@ -47,7 +47,7 @@ public final class WebSocketSource extends FilterReader {
                             + "    private boolean mReaderFinished;\n"
                             + "    private Timer mCloseTimer;");
 
-            // Cancel the timer even if frame handling throws
+            // The finally block cancels the timer even if frame handling throws
             text = replaceOnce(text,
                     "\n        // Cancel a task which calls Socket.close() if running.\n"
                             + "        cancelClose();\n",

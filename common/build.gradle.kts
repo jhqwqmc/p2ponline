@@ -24,9 +24,7 @@ val bundled = layout.buildDirectory.file("generated/nodes/nodes.json")
 val bundleNodes = tasks.register<JavaExec>("bundleNodes") {
     classpath = nodes.runtimeClasspath
     mainClass.set("cn.gtemc.p2ponline.net.BundleNodes")
-    args(bundled.get().asFile.absolutePath, rootProject.file(".gradle/nodes").absolutePath,
-            gradle.startParameter.isOffline.toString(), layout.buildDirectory.dir("nodes").get().asFile.absolutePath)
-    mustRunAfter("generateNodes")
+    args(bundled.get().asFile.absolutePath, gradle.startParameter.isOffline.toString())
     outputs.file(bundled)
     outputs.upToDateWhen { false }
 }

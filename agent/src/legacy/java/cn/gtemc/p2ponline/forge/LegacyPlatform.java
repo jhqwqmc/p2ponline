@@ -27,7 +27,7 @@ final class LegacyPlatform {
                     func_146113_a(client.func_147118_V());
                     LegacyGui.open(menu, this);
                 }
-                // Keep this private button ID out of the parent screen's actionPerformed.
+                // Returning false hides the private button ID from the parent's actionPerformed.
                 return false;
             }
         };

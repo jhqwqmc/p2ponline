@@ -12,7 +12,7 @@ public abstract class HeadCanvas implements MenuCanvas {
         ResourceLocation skin = PlayerSkin.find(client, name);
         if (skin == null) return false;
 
-        // Bind through Minecraft to keep its texture cache in sync. Restore tint and blending afterward
+        // Minecraft caches texture bindings. The GL attribute stack restores tint and blending
         client.func_110434_K().func_110577_a(skin);
         GL11.glPushAttrib(GL11.GL_CURRENT_BIT | GL11.GL_COLOR_BUFFER_BIT);
         try {

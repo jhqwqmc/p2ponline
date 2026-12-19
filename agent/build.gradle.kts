@@ -7,7 +7,7 @@ plugins {
 
 java.toolchain.languageVersion.set(JavaLanguageVersion.of(25))
 
-// Hide ASM from the game's class path, including when the agent rejects a modded launch.
+// ASM stays off the game's class path even if the agent rejects a modded launch.
 val asmSources = configurations.create("asmSources")
 dependencies {
     compileOnly(libs.log4j.api)
@@ -72,7 +72,7 @@ val game = sourceSets.create("game") {
     }
 }
 
-// Give every physical source directory a single owner in the Gradle and IDEA models.
+// Gradle and IDEA share a single source set for each physical directory.
 fun hooks(name: String, api: String, vararg shared: SourceSetOutput, screen: String? = null,
           release: Int = 8): SourceSetOutput {
     val variant = sourceSets.create(name) {
@@ -120,7 +120,7 @@ tasks.jar {
     from(root.file("LICENSE"))
     into("META-INF/p2ponline/common") {
         from(core, game.output, root.dir("client/src/main/resources"))
-        from(root.dir("common/src/main/resources")) { exclude("p2ponline/nodes/**") }
+        from(root.dir("common/src/main/resources"))
         from(bundledNodes) { into("p2ponline/nodes") }
         exclude("assets/p2ponline/icon.png")
     }

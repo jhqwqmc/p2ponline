@@ -3,12 +3,13 @@ package cn.gtemc.p2ponline.net;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 
 final class NodeChecks {
     private NodeChecks() {
     }
 
-    // Keep the best known node per transport and rotate the remaining slots toward new candidates
+    // Quick checks sample the fastest nodes per transport and rotate in new candidates
     static List<Target> quick(NodeDirectory.Category kind, List<Target> targets, Set<String> before) {
         if (kind == NodeDirectory.Category.RELAY) return interleave(targets);
         boolean stun = kind == NodeDirectory.Category.STUN;
@@ -30,7 +31,7 @@ final class NodeChecks {
         return interleave(sample);
     }
 
-    // Interleave transports so a large Nostr directory cannot delay the others
+    // Round-robin probes prevent large Nostr lists from delaying other transports
     static List<Target> interleave(List<Target> targets) {
         Map<String, Deque<Target>> groups = new LinkedHashMap<>();
         for (Target t : targets) {
@@ -52,6 +53,11 @@ final class NodeChecks {
 
     static void run(List<Target> targets, int parallelism, BiConsumer<Target, Long> completed)
             throws InterruptedException {
+        run(targets, parallelism, completed, () -> false);
+    }
+
+    static void run(List<Target> targets, int parallelism, BiConsumer<Target, Long> completed,
+                    BooleanSupplier stop) throws InterruptedException {
         if (targets.isEmpty()) return;
         int limit = Math.min(parallelism, targets.size());
         ExecutorService pool = Executors.newFixedThreadPool(limit, task -> {
@@ -63,7 +69,7 @@ final class NodeChecks {
             CompletionService<Runnable> results = new ExecutorCompletionService<>(pool);
             int next = 0;
             for (int done = 0; done < targets.size(); done++) {
-                while (next < targets.size() && next < done + limit) {
+                while (next < targets.size() && next < done + limit && !stop.getAsBoolean()) {
                     if (Thread.currentThread().isInterrupted()) {
                         throw new InterruptedException();
                     }
@@ -73,6 +79,7 @@ final class NodeChecks {
                         return () -> completed.accept(target, duration);
                     });
                 }
+                if (next == done) break;
                 results.take().get().run();
             }
         } catch (ExecutionException unexpected) {

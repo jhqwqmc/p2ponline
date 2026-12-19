@@ -187,7 +187,7 @@ abstract class SignalSocket implements Signal {
         void accept(byte[] bytes) throws IOException;
     }
 
-    // nv 2.14 races resolved IPs, so validate the actual address on each connection, including MQTT
+    // nv 2.14 races resolved IPs, so address checks use the connected socket
     // JSSE verifies the original host on both TLS transports
     static final class Transport extends SSLSocketFactory implements AutoCloseable {
         private final URI uri;
@@ -295,7 +295,7 @@ abstract class SignalSocket implements Signal {
             }
         }
 
-        // Keep only one application frame in nv's asynchronous queue and wait only on the writer
+        // Only the writer waits for nv's asynchronous queue to drain
         void send(WebSocketFrame frame) throws IOException, InterruptedException {
             if (!isOpen()) throw new IOException("WebSocket closed");
             ws.sendFrame(frame);
@@ -425,8 +425,8 @@ abstract class SignalSocket implements Signal {
         }
     }
 
-    // nv allocates bodies and frames before calling listeners
-    // Check each record length first and leave protocol validation to nv
+    // nv allocates frame buffers before invoking listeners
+    // The input stream bounds each record before nv parses it
     private static final class FrameInput extends InputStream {
         private static final int MAX_HEADERS = 16384;
         private final BufferedInputStream input;

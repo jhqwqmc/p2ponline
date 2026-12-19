@@ -24,7 +24,7 @@ abstract class ComponentScreen extends KeyboardScreen {
 
     @Override
     protected final boolean canConnect(class_310 client) {
-        // Use the title screen multiplayer permission check added in 1.16
+        // 1.16 added the title screen's multiplayer permission check
         return super.canConnect(client) && client.method_29043();
     }
 

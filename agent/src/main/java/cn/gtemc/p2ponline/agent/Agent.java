@@ -57,7 +57,7 @@ public final class Agent {
                 error("unexpected or modified Minecraft libraries");
                 return;
             }
-            // The brand helper has a stable name even in obfuscated clients. Do not load Minecraft yet.
+            // The brand helper keeps its name after obfuscation and runs without loading Minecraft.
             if (!"vanilla".equals(ClientBrandRetriever.getClientModName())) {
                 error("Minecraft reported a non-vanilla client brand");
                 return;
@@ -116,7 +116,7 @@ public final class Agent {
         return found;
     }
 
-    // Use the same content identifiers as the official version manifests.
+    // Official version manifests identify files by SHA-1.
     private static String sha1(Path path) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-1");
         byte[] block = new byte[65536];
@@ -150,7 +150,7 @@ public final class Agent {
         Patches(Instrumentation instrumentation, Path path, Properties names) throws IOException {
             this.instrumentation = instrumentation;
             source = path.toUri().toURL();
-            // Prepare all changes up front. A bad mapping must not leave a partially patched game.
+            // A bad mapping prevents transformer registration, so no class is patched.
             try (JarFile jar = new JarFile(path.toFile())) {
                 for (String key : Arrays.asList("minecraft", "screen", "connection")) {
                     String name = names.getProperty(key);

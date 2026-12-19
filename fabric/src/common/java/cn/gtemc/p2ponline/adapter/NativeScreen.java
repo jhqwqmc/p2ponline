@@ -106,7 +106,7 @@ public abstract class NativeScreen extends class_437 implements MenuView {
     }
 
     protected final boolean submitInput(int key, class_364 focused) {
-        // Let focused buttons handle Enter and keypad Enter
+        // Focused buttons handle Enter and keypad Enter
         return (key == 257 || key == 335) && input != null && input == focused && controller.submit();
     }
 

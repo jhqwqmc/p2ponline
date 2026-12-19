@@ -48,7 +48,7 @@ final class EasyTierRelay implements Relay {
         this.inbox = inbox;
     }
 
-    // Reserve the high bit for guests.
+    // The high bit distinguishes guests from hosts
     private static int guestId(byte[] id) {
         return ByteBuffer.wrap(id).getInt() | Integer.MIN_VALUE;
     }
@@ -150,7 +150,7 @@ final class EasyTierRelay implements Relay {
                 || System.nanoTime() - sent > TimeUnit.SECONDS.toNanos(3)) {
             return;
         }
-        // Keep the query pending until Room authenticates the answer.
+        // The query stays pending until Room authenticates the answer
         inbox.accept(Arrays.copyOf(rpc.body, ID_SIZE), Arrays.copyOfRange(rpc.body, ID_SIZE, rpc.body.length),
                 response -> {
                     if (peer != owner || !isOpen()) return;

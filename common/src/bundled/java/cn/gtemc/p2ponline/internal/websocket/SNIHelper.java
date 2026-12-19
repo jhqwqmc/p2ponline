@@ -6,7 +6,6 @@ import javax.net.ssl.SSLSocket;
 import java.net.Socket;
 import java.util.Collections;
 
-// Use the Java 8 SNI API in the bundled WebSocket client
 final class SNIHelper {
     private SNIHelper() {
     }

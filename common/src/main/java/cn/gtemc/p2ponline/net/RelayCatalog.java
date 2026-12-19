@@ -2,18 +2,10 @@ package cn.gtemc.p2ponline.net;
 
 import java.io.IOException;
 import java.security.KeyPair;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.regex.Pattern;
 
 final class RelayCatalog {
-    static final int MAX_IROH = 8;
-    static final int MAX_EASYTIER = 4;
-    static final List<String> EASYTIER = Collections.unmodifiableList(Arrays.asList(
-            "tcp://183.230.36.171:11010", "tcp://easytier.weiai.org.cn:11010", "tcp://225284.xyz:11010",
-            "tcp://" + EasyTierDirectory.AKKIO));
     private static final Pattern REGION = Pattern.compile("[a-z]{2,8}[0-9]{1,2}-[1-9][0-9]{0,2}\\.relay\\.n0\\.iroh\\.link");
 
     private RelayCatalog() {
@@ -27,19 +19,32 @@ final class RelayCatalog {
         return host.startsWith("tcp://");
     }
 
+    static boolean piping(String host) {
+        return host.startsWith("https://");
+    }
+
+    static boolean validPiping(String host) {
+        return host != null && piping(host) && NodeCatalog.domain(host.substring(8));
+    }
+
+    static String endpoint(String host) {
+        if (easyTier(host)) return host.substring(6);
+        return piping(host) ? host.substring(8) : host;
+    }
+
     static String protocol(String host) {
         if (easyTier(host)) return "EasyTier";
-        return RelayPiping.HOST.equals(host) ? "Piping" : "iroh";
+        return piping(host) ? "Piping" : "iroh";
     }
 
     static String key(String host) {
         if (easyTier(host)) return "easytier+" + host;
-        return RelayPiping.HOST.equals(host) ? "https://" + host + ":443/" : "wss://" + host + ":443/relay";
+        return piping(host) ? host + ":443/" : "wss://" + host + ":443/relay";
     }
 
     static boolean probe(String host) throws IOException {
         if (easyTier(host)) return EasyTierRelay.probe(host, SignalSocket.PUBLIC);
-        if (RelayPiping.HOST.equals(host)) return RelayPiping.probe();
+        if (piping(host)) return RelayPiping.probe(host);
         try (Relay client = IrohRelay.connect(host, IrohRelay.identity(), (from, data) -> {
         })) {
             return client.isOpen();
@@ -47,8 +52,8 @@ final class RelayCatalog {
     }
 
     static Relay connect(String host, KeyPair identity, BiConsumer<byte[], byte[]> receive) throws IOException {
-        return RelayPiping.HOST.equals(host)
-                ? RelayPiping.connect(identity, receive)
+        return piping(host)
+                ? RelayPiping.connect(host, identity, receive)
                 : IrohRelay.connect(host, identity, receive);
     }
 }

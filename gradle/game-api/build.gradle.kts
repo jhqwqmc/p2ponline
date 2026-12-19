@@ -34,7 +34,7 @@ fun artifact(name: String, coordinate: String): Provider<out FileCollection> {
     }
 }
 
-// Both tasks check the SHA-1 of locally cached files.
+// GameApiTask and PackFormatTask verify the SHA-1 of cached files
 fun mojang(name: String, sha1: String, ext: String, mc: String? = null): Any {
     val root = rootProject.layout.projectDirectory
     val local = root.file(".gradle/mojang-objects/$sha1/client.$ext")
@@ -50,7 +50,7 @@ val clientJars = versions.mapValues { (mc, version) ->
     mojang("client" + mc.replace('.', '_'), version.hash, "jar", mc)
 }
 
-// Resolve the exact client only for loaders that package pack.mcmeta.
+// Only loaders that package pack.mcmeta need the exact client's pack format
 for ((mc, version) in versions) {
     val name = "packFormat" + mc.replace('.', '_')
     val extract = tasks.register<PackFormatTask>(name) {

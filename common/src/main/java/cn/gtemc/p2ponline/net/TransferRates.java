@@ -18,7 +18,7 @@ final class TransferRates {
         while (!recent.isEmpty() && now - recent.peekFirst().time >= WINDOW) {
             baseline = recent.removeFirst();
         }
-        // Include the quiet part of the first second to avoid a spike from a single login packet
+        // A full first sample window avoids a rate spike from a single login packet
         long elapsed = Math.max(WINDOW, now - baseline.time);
         up = Math.round((uploaded - baseline.uploaded) * 1000.0 / elapsed);
         down = Math.round((downloaded - baseline.downloaded) * 1000.0 / elapsed);

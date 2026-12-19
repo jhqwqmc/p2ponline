@@ -105,7 +105,7 @@ public final class WorldRooms {
                 resolvePort(reportedPort);
             }
 
-            // Keep the prompt pending through World Options and the pause menu
+            // The prompt stays pending while World Options or the pause menu is open
             if (!pendingPrompt) return false;
             if (currentScreen instanceof MenuView || !session.settings.autoHost() || open() && !session.hosting) {
                 pendingPrompt = false;

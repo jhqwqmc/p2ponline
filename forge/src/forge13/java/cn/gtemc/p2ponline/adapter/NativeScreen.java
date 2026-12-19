@@ -137,7 +137,7 @@ public final class NativeScreen extends GuiScreen implements MenuView {
     @Override
     public void clearButtons() {
         releaseInput();
-        func_195073_a(null); // Clear focus before replacing widgets
+        func_195073_a(null); // Clears focus before replacing widgets
         func_195072_d(false);
         field_146292_n.clear();
         field_195124_j.clear();

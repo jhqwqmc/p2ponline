@@ -40,7 +40,7 @@ loaderClasspath(
     "net.neoforged.fancymodloader:loader:3.0.18",
     "net.neoforged:mergetool:2.0.3",
 )
-// Use the Java 21 API shared by the Java 21 and Java 25 releases
+// The Java 21 and Java 25 releases share the Java 21 loader API
 loaderClasspath(
     "modern",
     modernLoader,
@@ -65,8 +65,8 @@ for (level in listOf(17, 21, 25)) {
     }
 }
 
-// FML 3 spans both tick APIs. Compile the old one separately at Java 21 so
-// Gradle never has to resolve two versions of NeoForge on one classpath
+// FML 3 spans both tick APIs. A Java 21 source set for the legacy API
+// keeps the two NeoForge versions on separate classpaths
 Adapter(project, "neo205", 21, "official", "1.20.4", "events/legacy")
     .library("net.neoforged:mergetool:2.0.0")
     .eventApi(legacy = true)

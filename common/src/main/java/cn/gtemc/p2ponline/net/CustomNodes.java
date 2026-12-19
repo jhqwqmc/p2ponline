@@ -53,7 +53,7 @@ final class CustomNodes {
         if (normalized.startsWith(udp ? "udp://" : "tcp://")) {
             Set<String> targets = udp ? easyTierStun : key.equals("relay") ? easyTierRelays : easyTierSignals;
             String hostPort = normalized.substring(6);
-            if (targets.size() < RelayCatalog.MAX_EASYTIER && NodeCatalog.validHostPort(hostPort)) {
+            if (NodeCatalog.validHostPort(hostPort)) {
                 targets.add(udp ? Stun.EASYTIER + hostPort : normalized);
             }
             return;
@@ -64,7 +64,7 @@ final class CustomNodes {
                 break;
             case "relay":
                 String host = address.toLowerCase(Locale.ROOT);
-                if (relays.size() < RelayCatalog.MAX_IROH && IrohRelay.validHost(host)) {
+                if (IrohRelay.validHost(host) || RelayCatalog.validPiping(host)) {
                     relays.add(host);
                 }
                 break;

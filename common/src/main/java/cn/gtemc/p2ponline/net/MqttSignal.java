@@ -267,7 +267,7 @@ final class MqttSignal implements Signal {
             }
             int start = offset + 2 + topicBytes.length;
             if (start > count) throw new IOException("Truncated MQTT topic");
-            // Discard retained messages and unrelated topics even before SUBACK
+            // Retained messages and unrelated topics can arrive before SUBACK
             if (command != PUBLISH || expected != 0) return;
             for (int i = 0; i < topicBytes.length; i++) {
                 if (packet[offset + 2 + i] != topicBytes[i]) return;
@@ -289,7 +289,7 @@ final class MqttSignal implements Signal {
         try {
             subscribed.completeExceptionally(cause);
             outgoing.clear();
-            outgoing.offer(new byte[0]); // Wake poll() while transport shutdown releases blocking I/O
+            outgoing.offer(new byte[0]); // Wakes poll() during shutdown
             if (transport != null) {
                 transport.close();
             }

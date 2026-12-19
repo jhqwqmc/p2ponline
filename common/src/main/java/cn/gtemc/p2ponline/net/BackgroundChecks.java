@@ -16,7 +16,7 @@ final class BackgroundChecks {
         for (Target target : ordered) {
             keys.add(target.key);
         }
-        // Show staged results without changing the routes in use
+        // Live measurements take precedence over unfinished background checks
         results = pending.snapshot(keys);
         results.putAll(live.snapshot(keys));
         List<Target> remainder = new ArrayList<>();

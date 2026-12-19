@@ -106,7 +106,7 @@ final class ReliableStream implements AutoCloseable {
             return;
         }
         byte[] copy = packet.clone();
-        // Drop on overflow to avoid blocking on a single player
+        // A full queue drops the packet so one player cannot stall the room
         events.offer(() -> handlePacket(copy));
     }
 
@@ -156,7 +156,7 @@ final class ReliableStream implements AutoCloseable {
             Runnable event = events.poll(wait, TimeUnit.NANOSECONDS);
             if (event != null) {
                 event.run();
-                // Coalesce adjacent ACKs without starving retransmissions
+                // Batching at most one window of ACKs leaves time for retransmissions
                 for (int i = 1; i < WINDOW && (event = events.poll()) != null; i++) {
                     event.run();
                 }
@@ -218,7 +218,7 @@ final class ReliableStream implements AutoCloseable {
             space.release(advanced);
             sacked = advanced == WINDOW ? 0 : sacked >>> advanced;
         }
-        // Reject ACK bits beyond the last segment sent
+        // ACK bits beyond the last sent segment are invalid
         int outstanding = (int) (next - base);
         sacked |= outstanding == WINDOW ? mask : mask & ((1L << outstanding) - 1);
     }
@@ -235,7 +235,7 @@ final class ReliableStream implements AutoCloseable {
         rttMillis = Math.max(1, (int) TimeUnit.NANOSECONDS.toMillis(smoothedRtt));
     }
 
-    // Return the delay in nanoseconds until the next send deadline
+    // Nanoseconds until the next send deadline
     private long transmit(long now) {
         long wait = base == next ? Long.MAX_VALUE : STALL - (now - lastProgress);
         int laterReceived = Long.bitCount(sacked);
@@ -243,7 +243,7 @@ final class ReliableStream implements AutoCloseable {
             boolean received = (sacked & (1L << (seq - base))) != 0;
             if (received) {
                 laterReceived--;
-                if (seq != base) continue; // Probe the oldest segment if its final ACK was lost
+                if (seq != base) continue; // The oldest segment may need a retry after a lost ACK
             }
             Segment segment = outbound[slot(seq)];
             long remaining = segment.timeout - (now - segment.sentAt);
@@ -295,7 +295,7 @@ final class ReliableStream implements AutoCloseable {
         try {
             tcp.close();
         } catch (IOException ignored) {
-            // The workers still need to stop if the TCP close fails
+            // A failed TCP close still requires worker shutdown
         }
         if (reader != Thread.currentThread()) {
             reader.interrupt();

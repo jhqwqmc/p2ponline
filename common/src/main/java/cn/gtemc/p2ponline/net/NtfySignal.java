@@ -39,10 +39,11 @@ final class NtfySignal extends SignalSocket {
 
     static Signal connect(String url, String topic, boolean host, BiConsumer<String, byte[]> receiver)
             throws IOException {
-        if (!"https://ntfy.sh".equals(url)) {
+        SignalEndpoint server = SignalEndpoint.parse("ntfy", url);
+        if (server == null) {
             throw new IOException("Invalid ntfy endpoint");
         }
-        return new NtfySignal(topic, host, receiver, new URL(url), PUBLIC, SHARED).subscribe("wss://ntfy.sh");
+        return new NtfySignal(topic, host, receiver, new URL(server.url), PUBLIC, SHARED).subscribe("wss://" + server.host);
     }
 
     static void probe(String url) throws IOException {
@@ -175,11 +176,10 @@ final class NtfySignal extends SignalSocket {
     public void close() {
         super.close();
         outgoing.clear();
-        outgoing.offer(new byte[0]); // Wake the idle publisher while active HTTP requests use their own timeouts
+        outgoing.offer(new byte[0]); // Wakes an idle publisher during shutdown
     }
 
-    // All rooms and probes share ntfy.sh's daily limit of 250 messages and burst limit of 60 requests
-    // Drop redundant announcements to avoid delayed retries
+    // Rooms and probes share the same rate limit
     static final class Quota {
         private static final int DAILY_POSTS = 200;
         private static final int REFILL_MS = 5000;

@@ -26,6 +26,7 @@ public final class Room implements AutoCloseable {
     private static final byte[] EMPTY = new byte[0];
     private static final long PEER_TIMEOUT = 30000;
     private static final long JOIN_TIMEOUT = 120000;
+    private static final long UNREACHABLE_TIMEOUT = 18000;
     private static final long DIRECT_TTL = 3500;
     private static final int MAX_PEERS = 16;
     private final boolean host;
@@ -35,7 +36,7 @@ public final class Room implements AutoCloseable {
     private final Routes routes;
     private final String roomCode;
     private final CountDownLatch finished = new CountDownLatch(1);
-    // Only the room thread may change the peer map
+    // The room thread owns the peer map
     private final Map<Long, Peer> peers = new LinkedHashMap<>();
     private final Set<Long> disconnects = ConcurrentHashMap.newKeySet();
     private final ArrayBlockingQueue<byte[]> replies = new ArrayBlockingQueue<>(8);
@@ -60,6 +61,8 @@ public final class Room implements AutoCloseable {
     private ServerSocket listener; // Accepts one loopback connection from the guest game
     private Socket pending;
     private long started;
+    private int pendingRelays;
+    private long lastRelayProgress;
     private long lastTry;
 
     Room(int port, Invite invite, Routes.Network network, String shortCode, boolean relayOnly, Monitor monitor) {
@@ -102,7 +105,7 @@ public final class Room implements AutoCloseable {
         try {
             item.close();
         } catch (IOException ignored) {
-            // Finish room cleanup even if one socket fails to close
+            // Other sockets still need cleanup
         }
     }
 
@@ -220,7 +223,8 @@ public final class Room implements AutoCloseable {
             }
             routes.start(identity, relayOnly, roomCode, signals == null ? Collections.emptyMap() : signals.start());
             if (cancelled) return;
-            started = now();
+            started = lastRelayProgress = now();
+            pendingRelays = routes.pendingAttempts();
             if (host) {
                 invite = new Invite(localId, Invite.random(16), routes.candidates());
                 code = invite.encode();
@@ -250,7 +254,7 @@ public final class Room implements AutoCloseable {
                 try {
                     receive(packet);
                 } catch (GeneralSecurityException | IllegalArgumentException rejected) {
-                    // Drop invalid or unrelated datagrams
+                    // Invalid or unrelated datagram
                 }
             }
         } catch (InterruptedException e) {
@@ -324,7 +328,7 @@ public final class Room implements AutoCloseable {
 
     private boolean canJoinWithoutRelay() {
         if (relayOnly) return false;
-        if (signalCount() > 0) return true;
+        if ((signals != null && signals.firstAttemptsPending()) || signalCount() > 0) return true;
         // If the invite has no UDP addresses, the guest can send its own in a manual reply
         return invite != null && (!invite.addresses.isEmpty() || !routes.candidates().isEmpty());
     }
@@ -333,7 +337,15 @@ public final class Room implements AutoCloseable {
         routes.relayOnly(relayOnly);
         if (!host && peers.isEmpty()) {
             long elapsed = now - started;
-            if (elapsed > JOIN_TIMEOUT || (elapsed > 18000 && routes.count() == 0 && !canJoinWithoutRelay())) {
+            int pending = routes.pendingAttempts();
+            if (pending != pendingRelays) {
+                pendingRelays = pending;
+                lastRelayProgress = now;
+            }
+            // A slow first pass can outlast the join timeout. Retries do not extend it.
+            boolean timedOut = elapsed > JOIN_TIMEOUT && now - lastRelayProgress > UNREACHABLE_TIMEOUT;
+            if (timedOut || (elapsed > UNREACHABLE_TIMEOUT && pending == 0
+                    && routes.count() == 0 && !canJoinWithoutRelay())) {
                 state = routes.count() == 0 ? "UNREACHABLE" : "TIMEOUT";
                 return false;
             }
@@ -363,7 +375,7 @@ public final class Room implements AutoCloseable {
                 listener.close();
                 listener = null;
             } catch (SocketTimeoutException waiting) {
-                // Keep receiving heartbeats while waiting for the local game
+                // A short accept timeout keeps heartbeats running while the local game connects
             }
         }
         int d = 0;
@@ -506,7 +518,7 @@ public final class Room implements AutoCloseable {
     }
 
     public static final class Visitor {
-        public final long id; // Disconnect by this local connection ID, never by the guest-supplied name
+        public final long id; // Local connection ID. Guest-supplied names are untrusted
         public final int port;
         public final String name;
         public final InetSocketAddress direct;

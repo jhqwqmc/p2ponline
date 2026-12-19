@@ -3,7 +3,7 @@ plugins {
 }
 java.toolchain.languageVersion.set(JavaLanguageVersion.of(25))
 
-// Both build scripts need the version tables during configuration
+// The root and game-api build scripts read the version tables during configuration
 val versions = sourceSets.create("versions")
 val generateVersions = tasks.register<JavaExec>("generateVersions") {
     val root = layout.projectDirectory.dir("..")
