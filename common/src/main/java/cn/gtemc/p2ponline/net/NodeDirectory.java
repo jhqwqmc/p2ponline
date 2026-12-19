@@ -183,10 +183,7 @@ public final class NodeDirectory {
             }
             rows.add(new Entry(node.protocol, node.endpoint, time));
         }
-        // Keep rows under the pointer stable during automatic checks
-        if (!background) {
-            rows.sort(Comparator.comparingInt(Entry::sortGroup).thenComparingLong(row -> row.millis));
-        }
+        rows.sort(Comparator.comparingInt(Entry::sortGroup).thenComparingLong(row -> row.millis));
         return new Status(phase, rows, cached, finished, total, successful, fastest, background);
     }
 
